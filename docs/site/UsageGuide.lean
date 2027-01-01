@@ -81,6 +81,17 @@ The expansion budget counts zeros after the coefficient across all numbers in th
 {guaranteeDetails JsonLib.Guarantee.typed_within}
 :::
 
+A part of a larger text, such as one line, is read with `fromSlice?`, in place where the reader from the text of the instance
+reads it whole.
+
+{docstring JsonLib.fromSlice?}
+
+:::guaranteesFor JsonLib.fromSlice?
+{guaranteeDetails JsonLib.Guarantee.slice_bytes}
+
+{guaranteeDetails JsonLib.Guarantee.slice_text}
+:::
+
 ## Define the wire format for a type
 
 An absent field in a derived record uses its declared default, then `FromJson.onMissing` if available, or gives a missing-field error. The standard `Option` instance supplies `none`. An explicit `null` goes through the field decoder. Use `@[json_names]` to rename fields or constructors. Apply `@[json_strict]` to each record type that should reject unknown fields. {ref "options-and-errors"}[Read policies] control repeated names separately.
@@ -795,6 +806,19 @@ Use `Doc.foldLines` for messages on an open stream. Use block reads when through
 
 :::guaranteesFor JsonLib.LineReader.foldSource
 {guaranteeDetails JsonLib.Guarantee.lines_source}
+:::
+
+Typed lines give each line as a value of a type with `FromJson`, or its error, as the loops over documents and then
+`Doc.decode?` give it; a line inside one piece is read in place where it can be.
+
+{docstring JsonLib.foldLines}
+
+{docstring JsonLib.foldLinesOfFile}
+
+{docstring JsonLib.readLinesParallel}
+
+:::guarantees "Typed JSON Lines"
+{guaranteeDetails JsonLib.Guarantee.lines_typed}
 :::
 
 ## Process the elements of one array

@@ -189,6 +189,155 @@ def readTasks {β : Type} (f : Nat → Except ParseError Doc → β) (o : ReadOp
   | (i, e) :: _, [], number => [Task.spawn (prio := .dedicated) fun _ => readRange f (copyOptions o) a e i number #[]]
   | [], _, _ => []
 
+/-! ### Typed lines
+
+Each line is decoded as `Line.decode` decodes its document. Where the line lies inside one piece and the options allow it, the
+reader from the text of the instance reads the line in place, with no copy and no index (`Line.decodeIn?_fast`). -/
+
+namespace Line
+
+/-- What decoding makes of the result of a line: its parse error, or the value of its document, or the error of decoding, with
+the line of the whole text in its position, as `Doc.decode?` gives it. -/
+def decode (α : Type) [FromJson α] : Except ParseError Doc → Except ReadError α
+  | .error e => .error (.parse e)
+  | .ok d => match d.decode? α with
+    | .ok x => .ok x
+    | .error e => .error (.decode e)
+
+/-- What the line `number` gives, decoded, of which `line` has been read and the bytes of `piece` from `i` to `j` follow. -/
+def decodeIn? (α : Type) [FromJson α] (o : ReadOptions) (number : Nat) (line piece : ByteArray) (i j : Nat) :
+    Option (Nat × Except ReadError α) :=
+  (result? o number (extend o line piece i j)).map fun r => (r.1, decode α r.2)
+
+/-- `decodeIn?`, as it is compiled: if the line lies inside `piece` and is not blank, and the options allow it (`sliceFits`),
+the reader from the text reads it in place; where it does not read the whole line, the line is copied and read by way of the
+index. The tests for a blank line and for white space after the value look at no byte from `j` on (`wsTo`), so that a run of
+blank lines costs time in proportion to its length. The options of the line are `options o number`, which skip no byte order
+mark after the first line; where `o` skips none, they are `o` itself (`options_of_noBom`), and no copy of them is made for each
+line. -/
+def decodeInFast? (α : Type) [inst : FromJson α] (o : ReadOptions) (number : Nat) (line piece : ByteArray) (i j : Nat) :
+    Option (Nat × Except ReadError α) :=
+  let o' := if o.skipBom then options o number else o
+  if line.size == 0 && sliceFits piece i j o' && !wsTo piece i j then
+    match inst.fromText.text o' piece i.toUSize with
+    | .ok x e => if e.toNat ≤ j && wsTo piece e.toNat j then some (number, .ok x) else decodeIn? α o number line piece i j
+    | .fail => decodeIn? α o number line piece i j
+  else decodeIn? α o number line piece i j
+
+theorem options_limits_tl (o : ReadOptions) (k : Nat) : (options o k).limits = o.limits := by
+  unfold options; split <;> rfl
+
+theorem options_of_noBom {o : ReadOptions} (hb : o.skipBom = false) (k : Nat) : options o k = o := by
+  unfold options; split
+  · rfl
+  · rcases o with ⟨_, _, _, _, _⟩; simp only at hb; subst hb; rfl
+
+theorem blankFrom_ws {a : ByteArray} {m : Nat} : blankFrom a m = true → ∀ t, m ≤ t → (h : t < a.size) → isWs a[t] = true := by
+  fun_induction blankFrom a m with
+  | case1 m h1 hw ih =>
+    intro hb t ht h
+    by_cases e : t = m
+    · subst e; exact hw
+    · exact ih hb t (by omega) h
+  | case2 m h1 hw => intro hb; cases hb
+  | case3 m h1 => intro _ t ht h; omega
+
+/-- Where the reader from the text reads the line in place, `decodeIn?` gives its value. -/
+theorem decodeIn?_of_text {α : Type} [inst : FromJson α] {o : ReadOptions} {number : Nat} {line piece : ByteArray} {i j : Nat}
+    {x : α} {e : USize} (hl : line.size = 0) (hf : sliceFits piece i j (options o number) = true)
+    (hk : wsTo piece i j = false) (h : inst.fromText.text (options o number) piece i.toUSize = .ok x e)
+    (he : e.toNat ≤ j) (hw : wsTo piece e.toNat j = true) :
+    decodeIn? α o number line piece i j = some (number, .ok x) := by
+  have hf0 := hf
+  simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf0
+  obtain ⟨h', hend⟩ := text_of_slice hf h he (skipWs_of_wsTo hf0.1.1.2 hf0.2 hw)
+  obtain ⟨d, hp, hr⟩ := parseBytes_of_text_above inst.fromText.law (directFits_of_sliceFits hf) h' hend
+  have hsf := hf
+  simp only [sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', options_limits_tl,
+    Option.isNone_iff_eq_none] at hsf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hm, -⟩, -⟩, -⟩, -⟩, -⟩, hbom⟩, hs⟩, h1⟩, h2⟩ := hsf
+  have hx : extend o line piece i j = piece.extract i j := by
+    simp only [extend, hm, join, hl, ite_true]
+  have hi : i.toUSize.toNat = i := USize.toNat_ofNat_of_lt' (by omega)
+  have hblank : blankFrom (piece.extract i j) 0 = false := by
+    rcases hbl : blankFrom (piece.extract i j) 0 with _ | _
+    · rfl
+    · exfalso
+      obtain ⟨k, hik, hkj, hk', hnw⟩ := wsTo_not_ws hk
+      have := blankFrom_ws hbl (k - i) (Nat.zero_le _) (by simp only [ByteArray.size_extract]; omega)
+      rw [ByteArray.getElem_extract] at this
+      simp only [show i + (k - i) = k by omega] at this
+      rw [this] at hnw; cases hnw
+  have hsk : skipped (options o number) (piece.extract i j) = false := by
+    simp only [skipped, hbom, Bool.false_and, Bool.false_eq_true, ite_false, hblank, Bool.and_false]
+  have hr' := hr (number - 1)
+  simp only [decodeIn?, hx, result?, hsk, Bool.false_eq_true, ite_false, hp, place, Option.map_some, decode, Doc.decode?,
+    Doc.Node.decode?]
+  rw [hr']
+
+@[csimp] theorem decodeIn?_fast : @decodeIn? = @decodeInFast? := by
+  funext α inst o number line piece i j
+  have ho : (if o.skipBom = true then options o number else o) = options o number := by
+    rcases hb : o.skipBom with _ | _
+    · rw [ite_eq_right (by simp)]; exact (options_of_noBom hb number).symm
+    · rw [ite_eq_left rfl]
+  dsimp only [decodeInFast?]
+  rw [ho]
+  split
+  · next hc =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
+    obtain ⟨⟨hl, hf⟩, hk⟩ := hc
+    split
+    · next x e h =>
+      split
+      · next hc2 =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+        exact decodeIn?_of_text hl hf hk h hc2.1 hc2.2
+      · rfl
+    · rfl
+  · rfl
+
+end Line
+
+/-- `readRange`, with each line decoded (`Line.decode`). -/
+def readRangeAs (α : Type) [FromJson α] {β : Type} (f : Nat → Except ReadError α → β) (o : ReadOptions) (a : @& ByteArray)
+    (e i number : Nat) (out : Array β) : Array β :=
+  if h : i < e then
+    let j := min (lineEnd a i) e
+    have : e - (j + 1) < e - i := by have := le_lineEnd a i; omega
+    let out := match Line.decodeIn? α o number .empty a i j with
+      | some (n, r) => out.push (f n r)
+      | none => out
+    readRangeAs α f o a e (j + 1) (number + 1) out
+  else out
+termination_by e - i
+
+theorem readRangeAs_eq (α : Type) [FromJson α] {β : Type} (f : Nat → Except ReadError α → β) (o : ReadOptions) (a : ByteArray)
+    (e i number : Nat) (out : Array β) :
+    readRangeAs α f o a e i number out = readRange (fun n r => f n (Line.decode α r)) o a e i number out := by
+  fun_induction readRangeAs α f o a e i number out with
+  | case1 i number out h j _ out' ih =>
+    rw [ih, readRange.eq_1 _ _ _ e i, dite_eq_left h]
+    simp only [out', j, Line.decodeIn?]
+    cases Line.result? o number (Line.extend o .empty a i (min (lineEnd a i) e)) <;> rfl
+  | case2 i number out h => rw [readRange.eq_1 _ _ _ e i, dite_eq_right h]
+
+/-- `readTasks`, with each line decoded. -/
+def readTasksAs (α : Type) [FromJson α] {β : Type} (f : Nat → Except ReadError α → β) (o : ReadOptions) (a : ByteArray) :
+    List (Nat × Nat) → List Nat → Nat → List (Task (Array β))
+  | (i, e) :: ps, c :: cs, number =>
+    Task.spawn (prio := .dedicated) (fun _ => readRangeAs α f (copyOptions o) a e i number #[]) ::
+      readTasksAs α f o a ps cs (number + c)
+  | (i, e) :: _, [], number => [Task.spawn (prio := .dedicated) fun _ => readRangeAs α f (copyOptions o) a e i number #[]]
+  | [], _, _ => []
+
+theorem readTasksAs_eq (α : Type) [FromJson α] {β : Type} (f : Nat → Except ReadError α → β) (o : ReadOptions) (a : ByteArray) :
+    ∀ ps cs number, readTasksAs α f o a ps cs number = readTasks (fun n r => f n (Line.decode α r)) o a ps cs number
+  | (i, e) :: ps, c :: cs, number => by
+    rw [readTasksAs, readTasks, readRangeAs_eq, readTasksAs_eq α f o a ps cs (number + c)]
+  | (i, e) :: _, [], number => by rw [readTasksAs, readTasks, readRangeAs_eq]
+  | [], _, _ => by rw [readTasksAs, readTasks]
+
 /-- Texts shorter than this, in bytes for each task, are read by one task. -/
 def minPiece : Nat := 1 <<< 18
 
@@ -300,6 +449,75 @@ order. If `next` never gives an empty piece, the loop does not end. -/
       let (acc, r) ← liftM (r.foldPiece f piece acc)
       return .inl (r, acc)
 
+/-! ### Typed lines -/
+
+/-- `foldFrom`, with each line decoded (`Line.decode`); a line that lies inside `piece` is read in place where it can be
+(`Line.decodeIn?`). It gives what `foldFrom` gives for `f` after `Line.decode` (`foldFromAs_eq`). -/
+@[json_internal, specialize] def foldFromAs (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
+    (f : β → Nat → Except ReadError α → m β) (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
+    (acc : β) : m (β × LineReader) :=
+  let j := lineEnd piece i
+  if h : j < piece.size then
+    have : piece.size - (j + 1) < piece.size - i := by have := le_lineEnd piece i; omega
+    match Line.decodeIn? α o number line piece i j with
+    | some (n, r) => do foldFromAs α f o piece (j + 1) (number + 1) .empty (← f acc n r)
+    | none => foldFromAs α f o piece (j + 1) (number + 1) .empty acc
+  else pure (acc, ⟨o, number, Line.extend o line piece i j⟩)
+termination_by piece.size - i
+
+@[json_internal] theorem foldFromAs_eq (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
+    (f : β → Nat → Except ReadError α → m β) (o : ReadOptions) (piece : ByteArray) (i number : Nat) (line : ByteArray)
+    (acc : β) :
+    foldFromAs α f o piece i number line acc = foldFrom (fun acc n r => f acc n (Line.decode α r)) o piece i number line
+        acc := by
+  fun_induction foldFromAs α f o piece i number line acc with
+  | case1 i number line acc j h _ n r hr ih =>
+    rw [foldFrom.eq_1 _ _ _ i, dite_eq_left h]
+    simp only [Line.decodeIn?, Option.map_eq_some_iff] at hr
+    obtain ⟨⟨n', r'⟩, hr', he⟩ := hr
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    simp only [j] at ih ⊢
+    rw [hr']
+    simp only [ih]
+  | case2 i number line acc j h _ hr ih =>
+    rw [foldFrom.eq_1 _ _ _ i, dite_eq_left h]
+    simp only [Line.decodeIn?, Option.map_eq_none_iff] at hr
+    simp only [j] at ih ⊢
+    rw [hr]
+    exact ih
+  | case3 i number line acc j h => rw [foldFrom.eq_1 _ _ _ i, dite_eq_right h]
+
+/-- `foldPiece`, with each line decoded. -/
+@[json_internal, inline] def foldPieceAs (α : Type) [FromJson α] {m : Type → Type} [Monad m] {β : Type}
+    (f : β → Nat → Except ReadError α → m β) : LineReader → ByteArray → β → m (β × LineReader)
+  | ⟨o, number, line⟩, piece, acc => foldFromAs α f o piece 0 number line acc
+
+/-- `foldSource`, with each line decoded (`foldSourceAs_eq`). -/
+@[json_internal, specialize] def foldSourceAs (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m]
+    {β : Type}
+    (next : m ByteArray) (f : β → Nat → Except ReadError α → n β) (r : LineReader) (acc : β) : m β :=
+  haveI : Nonempty β := ⟨acc⟩
+  repeatM (a := (r, acc)) fun (r, acc) => do
+    let piece ← next
+    if piece.isEmpty then
+      match r.finish with
+      | some (k, l) => return .inr (← liftM (f acc k (Line.decode α l)))
+      | none => return .inr acc
+    else
+      let (acc, r) ← liftM (r.foldPieceAs α f piece acc)
+      return .inl (r, acc)
+
+@[json_internal] theorem foldSourceAs_eq (α : Type) [FromJson α] {m n : Type → Type} [Monad m] [Monad n] [MonadLiftT n m]
+    {β : Type}
+    (next : m ByteArray) (f : β → Nat → Except ReadError α → n β) (r : LineReader) (acc : β) :
+    foldSourceAs α next f r acc = foldSource next (fun acc k l => f acc k (Line.decode α l)) r acc := by
+  have e : ∀ (r : LineReader) piece (acc : β), r.foldPieceAs α f piece acc =
+      r.foldPiece (fun acc k l => f acc k (Line.decode α l)) piece acc := by
+    intro r piece acc; rcases r with ⟨o, number, line⟩; exact foldFromAs_eq α f o piece 0 number line acc
+  unfold foldSourceAs foldSource
+  simp only [e]
+
 end LineReader
 
 /-- The next piece of a stream: up to the end of the line, or 64 KB. `read` with a larger number would wait until as many bytes have
@@ -329,5 +547,55 @@ block and one line are in memory, and the document of this line. If the file can
 def Doc.foldLinesOfFile {β : Type} (path : System.FilePath) (f : β → Nat → Except ParseError Doc → IO β) (init : β)
     (o : ReadOptions := {}) : IO β :=
   IO.FS.withFile path .read fun h => foldLines (.ofHandle h) f init o (blocks := true)
+
+/-! ## Typed JSON Lines -/
+
+/-- Fold over JSON Lines, with the value of type `α` of each line: `f` receives the line number, from 1, and the value or the
+error of the line, as `Doc.foldLines` and then `Doc.decode?` give them (`Internal.Line.decode`): a parse error, or an error of
+decoding, has this number as the line of its position, and its offset is counted from the beginning of the line. A line that
+lies inside one read is read in place, with no copy and no index, where the options allow it and the reader from the text of the
+instance reads the whole line; otherwise it is read as `Doc.foldLines` reads it. The other remarks of `Doc.foldLines` hold. -/
+def foldLines (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ReadError α → IO β) (init : β)
+    (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
+  Doc.foldLines h (fun acc k r => f acc k (Line.decode α r)) init o blocks
+
+/-- Internal, not part of the interface, and may change: `foldLines`, as it is compiled. -/
+def Internal.foldLinesFast (α : Type) [FromJson α] {β : Type} (h : IO.FS.Stream) (f : β → Nat → Except ReadError α → IO β)
+    (init : β) (o : ReadOptions := {}) (blocks : Bool := false) : IO β :=
+  LineReader.foldSourceAs α (if blocks then h.read 65536 else readLinePiece h) f (.start o) init
+
+@[csimp] theorem Internal.foldLines_fast : @foldLines = @Internal.foldLinesFast := by
+  funext α inst β h f init o blocks
+  rw [foldLines, Internal.foldLinesFast, LineReader.foldSourceAs_eq]
+  rfl
+
+/-- Read JSON Lines from the ordinary file `path`, with the value of type `α` of each line, as `foldLines` does, in blocks of 64
+KB. It gives what `Doc.foldLinesOfFile` and then `Doc.decode?` give. -/
+def foldLinesOfFile (α : Type) [FromJson α] {β : Type} (path : System.FilePath) (f : β → Nat → Except ReadError α → IO β)
+    (init : β) (o : ReadOptions := {}) : IO β :=
+  IO.FS.withFile path .read fun h => foldLines α (.ofHandle h) f init o (blocks := true)
+
+/-- Read all lines of a text with up to `tasks` tasks at once, as `LineReader.readParallel` does, and apply `f` to the number
+and the value of type `α` of each line, or its error, as `Doc.decode?` gives it. `tasks := 1` reads with no task. Each line is
+read in place where the options allow it and the reader from the text of the instance reads the whole line; otherwise it is
+copied and read by way of the index. The remarks of `LineReader.readParallel` on what `f` keeps and captures hold. -/
+def readLinesParallel (α : Type) [FromJson α] {β : Type} (a : ByteArray) (f : Nat → Except ReadError α → β)
+    (o : ReadOptions := {}) (tasks : Nat := 8) : Array β :=
+  LineReader.readParallel a (fun k r => f k (Line.decode α r)) o tasks
+
+/-- Internal, not part of the interface, and may change: `readLinesParallel`, as it is compiled. -/
+def Internal.readLinesParallelFast (α : Type) [FromJson α] {β : Type} (a : ByteArray) (f : Nat → Except ReadError α → β)
+    (o : ReadOptions := {}) (tasks : Nat := 8) : Array β :=
+  let tasks := min tasks (a.size / minPiece)
+  if tasks ≤ 1 then readRangeAs α f o a a.size 0 1 #[]
+  else
+    let ps := cuts a (a.size / tasks) 0
+    let counts := ps.dropLast.map fun (i, e) => Task.spawn (prio := .dedicated) fun _ => newlines a e i 0
+    let rs := readTasksAs α f o a ps (counts.map Task.get) 1
+    rs.foldl (fun out t => out ++ t.get) #[]
+
+@[csimp] theorem Internal.readLinesParallel_fast : @readLinesParallel = @Internal.readLinesParallelFast := by
+  funext α inst β a f o tasks
+  simp only [readLinesParallel, LineReader.readParallel, Internal.readLinesParallelFast, readRangeAs_eq, readTasksAs_eq]
 
 end JsonLib

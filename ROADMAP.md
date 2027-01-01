@@ -16,7 +16,7 @@ that whoever takes it up does not start again.
 |---|---|
 | [Presentability](roadmap/presentability.md) | Tidy the repository: internal text out of the documents, the layout of the Lean packages, the benchmark results, small script fixes |
 | [Contributing guide](roadmap/contributing-guide.md) | `CONTRIBUTING.md`: how to build, test, prove, review, merge and measure |
-| [Proofs still missing](roadmap/missing-proofs.md) | Streams in full, the cursor inside a larger text, derived readers on the stack, round trips with maps |
+| [Proofs still missing](roadmap/missing-proofs.md) | Streams in full, reading in place under `repeatedNames := .reject`, derived readers on the stack, round trips with maps |
 | [Measurement system](roadmap/measurement-system.md) | A successor to `bench/`: experiments as files, statistics built in, results stored once, requests approved before they run |
 | [Derived cursor readers](roadmap/derived-cursor-readers.md) | Measure and prove a specialised path for records read with `deriving FromJson` |
 | [Application evaluation](roadmap/application-evaluation.md) | JsonLib in nine existing Lean tools: integration effort, correctness and end-to-end performance |

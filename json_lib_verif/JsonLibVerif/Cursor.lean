@@ -39,31 +39,7 @@ public section
 
 namespace JsonLib.Internal.Cursor
 
-open JsonLib.Internal
-
-/-! ## Names compared byte for byte -/
-
-open JsonLib.Internal.RawName
-
-/-- `rawStringFrom`, with its end in `Nat`. -/
-theorem rawStringFrom_eq {a : ByteArray} (hs : a.size < USize.size) (j : USize) (s : String) :
-    rawStringFrom a j s =
-      if h : j.toNat + 1 + s.utf8ByteSize < a.size then
-        if a[j.toNat + 1 + s.utf8ByteSize] = 0x22 ∧ equalFrom a (j + 1) s 0 then (j.toNat + 1 + s.utf8ByteSize).toUSize + 1
-        else 0
-      else 0 := by
-  obtain ⟨hiff, heq⟩ := raw_end hs j s.utf8ByteSize
-  unfold rawStringFrom
-  dsimp only
-  by_cases hn : j.toNat + 1 + s.utf8ByteSize < a.size
-  · rw [dite_eq_left (hiff.2 hn), dite_eq_left hn]
-    have hu : (j.toNat + 1 + s.utf8ByteSize).toUSize.toNat = j.toNat + 1 + s.utf8ByteSize := usize_toNat_lt hs hn
-    simp only [heq hn, (uget_of_toNat _ (by rw [hu]; exact hn) hu).2]
-  · rw [dite_eq_right (mt hiff.1 hn), dite_eq_right hn]
-
-/-- Where `key` answers, it answers as `nameAt` does. -/
-theorem key_eq {a : ByteArray} {cur : USize} {first : Bool} {s : String} (hs : a.size < USize.size)
-    (h : key a cur first s ≠ 0) : key a cur first s = nameAt a cur first s := plainNameAt_eq hs h
+open JsonLib.Internal JsonLib.Internal.RawName
 
 /-! ## Laws of readers -/
 
@@ -445,27 +421,6 @@ theorem exact_law (s : String) : TextProp (fun _ n _ => n.isString s = true) (ex
   exact htx
 
 /-! ## The whole text -/
-
-/-- What `fits` tests, field by field: none of the four limits, no lone surrogate or repeated name to refuse, no byte order mark
-to skip, and positions in a `USize`. -/
-theorem fits_iff {o : ReadOptions} {a : ByteArray} :
-    fits o a = true ↔
-      o.limits.maxBytes = none ∧ o.limits.maxDepth = none ∧ o.limits.maxDigits = none ∧ o.limits.maxStringLength = none ∧
-      o.loneSurrogates ≠ .reject ∧ o.repeatedNames ≠ .reject ∧ o.skipBom = false ∧ a.size < USize.size := by
-  rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, bom⟩
-  cases rn <;> cases ls <;>
-    simp only [fits, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, Option.isNone_iff_eq_none, ne_eq,
-      reduceCtorEq, not_false_eq_true, not_true_eq_false, Bool.false_eq_true, and_true, and_false, false_and, true_and,
-      and_assoc]
-
-theorem directFits_of_fits {o : ReadOptions} {a : ByteArray} (h : fits o a = true) : directFits a o = true := by
-  obtain ⟨hb, hd, hg, hst, hls, hrn, hbom, hs⟩ := fits_iff.1 h
-  have hl : o.limits = {} := by
-    rcases hlim : o.limits with ⟨_, _, _, _⟩
-    simp only [hlim] at hb hd hg hst
-    subst hb hd hg hst
-    rfl
-  simp [directFits, hl, hls, hrn, hbom, hs]
 
 /-- Where `line` reads the whole text (which it does only with options that `fits`), `Doc.parseBytes` accepts the text, and the
 root of the document has the property of the reader with the value read. -/

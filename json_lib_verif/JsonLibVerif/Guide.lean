@@ -218,6 +218,12 @@ def lineSums (a : ByteArray) : Array (Nat × Option Nat) :=
 
 #guard lineSums "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
 
+/-- The same, with typed lines: each line is read as `Array Nat`, in place where it can be. -/
+def lineSumsTyped (a : ByteArray) : Array (Nat × Option Nat) :=
+  readLinesParallel (Array Nat) a fun n r => (n, r.toOption.map (·.sum))
+
+#guard lineSumsTyped "[1,2]\n\n[3]\n[\"4\"]".toUTF8 = #[(1, some 3), (3, some 3), (4, none)]
+
 def streamOf (s : String) : BaseIO IO.FS.Stream := return .ofBuffer (← IO.mkRef { data := s.toUTF8 })
 
 /-- info: 10 -/

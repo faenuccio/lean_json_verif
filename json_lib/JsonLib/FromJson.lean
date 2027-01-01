@@ -10,6 +10,7 @@ module
 public import JsonLib.Json
 public import JsonLib.Internal.Checked
 public import JsonLib.Internal.FromText
+public import JsonLib.Internal.TextWindow
 public meta import JsonLib.Internal.Tag
 
 @[expose] public section
@@ -143,16 +144,16 @@ end Doc.Node
 
 @[always_inline] instance : FromJson Bool where
   read n := n.bool?
-  fromText := ⟨Internal.boolFromText, by exact Internal.boolFromText_law⟩
+  fromText := ⟨Internal.boolFromText, by exact Internal.boolFromText_law, Internal.boolFromText_local⟩
 @[always_inline] instance : FromJson String where
   read n := n.str?
-  fromText := ⟨Internal.stringFromText, by exact Internal.stringFromText_law⟩
+  fromText := ⟨Internal.stringFromText, by exact Internal.stringFromText_law, Internal.stringFromText_local⟩
 @[always_inline] instance : FromJson Nat where
   read n := n.nat?
-  fromText := ⟨Internal.natFromText, by exact Internal.natFromText_law⟩
+  fromText := ⟨Internal.natFromText, by exact Internal.natFromText_law, Internal.natFromText_local⟩
 @[always_inline] instance : FromJson Int where
   read n := n.int?
-  fromText := ⟨Internal.intFromText, by exact Internal.intFromText_law⟩
+  fromText := ⟨Internal.intFromText, by exact Internal.intFromText_law, Internal.intFromText_local⟩
 /-- A number, or one of the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. The accessor `float?` takes only numbers. -/
 @[always_inline] instance : FromJson Float where
   read n := match n.float? with
@@ -166,7 +167,7 @@ end Doc.Node
           simp only [hk, ite_true, his]
           exact hx
         simp only [Doc.Node.float?, Doc.Node.num?, hk, show ¬ Internal.kString = Internal.kNumber by decide, ite_false,
-          Doc.Node.wrongType, Doc.Node.fail, hn]⟩
+          Doc.Node.wrongType, Doc.Node.fail, hn], Internal.floatFromText_local⟩
 @[always_inline] instance : FromJson JsonNumber := ⟨fun n => n.num?, none⟩
 @[always_inline] instance : FromJson Json := ⟨fun n => n.toJson, none⟩
 
@@ -242,13 +243,16 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Array α) where
   read n := n.readArray α
-  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text, by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq⟩
+  fromText := ⟨Internal.arrayFromText (FromJson.fromText (α := α)).text,
+    by exact Internal.arrayFromText_law (FromJson.fromText (α := α)).law Internal.readStep_pushes Internal.readArray_eq,
+    Internal.arrayFromText_local (FromJson.fromText (α := α)).loc⟩
 
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (List α) where
   read n := match n.readArray α with | .ok xs => .ok xs.toList | .error e => .error e
   fromText := ⟨(FromJson.fromText (α := Array α)).text.map Array.toList,
     Internal.TextLaw.map (FromJson.fromText (α := Array α)).law Array.toList
-      (fun n xs h => by simp only [show n.readArray α = .ok xs from h])⟩
+      (fun n xs h => by simp only [show n.readArray α = .ok xs from h]),
+    Internal.map_local (FromJson.fromText (α := Array α)).loc Array.toList⟩
 
 /-- `null` is `none`. -/
 @[always_inline] instance {α : Type} [FromJson α] : FromJson (Option α) where
@@ -257,7 +261,8 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
   onMissing := some none
   fromText := ⟨Internal.optionFromText (FromJson.fromText (α := α)).text,
     Internal.optionFromText_law (FromJson.fromText (α := α)).law (fun n h => by simp only [h, ite_true])
-      (fun n x h hx => by simp only [h, hx]; rfl)⟩
+      (fun n x h hx => by simp only [h, hx]; rfl),
+    Internal.optionFromText_local (FromJson.fromText (α := α)).loc⟩
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
@@ -277,7 +282,8 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
     else n.wrongType "array"
   fromText := ⟨Internal.pairFromText (FromJson.fromText (α := α)).text (FromJson.fromText (α := β)).text,
     Internal.pairFromText_law (FromJson.fromText (α := α)).law (FromJson.fromText (α := β)).law
-      (fun n hk h1 h2 h3 x y hx hy => by simp only [hk, ite_true, h1, h2, h3, and_self, hx, hy])⟩
+      (fun n hk h1 h2 h3 x y hx hy => by simp only [hk, ite_true, h1, h2, h3, and_self, hx, hy]),
+    Internal.pairFromText_local (FromJson.fromText (α := α)).loc (FromJson.fromText (α := β)).loc⟩
 
 /-! ## From a node -/
 
@@ -370,6 +376,153 @@ def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray)
         obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Bool.and_eq_true_iff.1 hfit).1 h hend
         have hr' : FromJson.read d.root = .ok x := hr
         simp only [fromBytes?, hp, hr']
+    · rfl
+  · rfl
+
+/-- Decode typed data from the bytes of `input` from `start` to `stop`: `fromBytes? α (input.extract start stop) o`, with the
+positions of errors counted from `start`. Where the reader from the text of the instance can read the part of `input` in place,
+no copy is made (`Guarantee.slice_text` in `JsonLibVerif`); otherwise the part is copied and read as `fromBytes?` reads it. -/
+def fromSlice? (α : Type) [FromJson α] (input : ByteArray) (start stop : Nat) (o : ReadOptions := {}) :
+    Except ReadError α :=
+  fromBytes? α (input.extract start stop) o
+
+/-- Internal, not part of the interface, and may change: the options and the part of `input` from `start` to `stop` for which
+the reader from the text runs in place: those of `Internal.directFits`, with no byte order mark to skip. -/
+@[inline] def Internal.sliceFits (input : @& ByteArray) (start stop : Nat) (o : ReadOptions) : Bool :=
+  o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
+    (match o.loneSurrogates with | .reject => false | _ => true) &&
+    (match o.repeatedNames with | .reject => false | _ => true) && !o.skipBom &&
+    decide (input.size < USize.size) && decide (start ≤ stop) && decide (stop ≤ input.size)
+
+theorem Internal.directFits_of_sliceFits {input : ByteArray} {start stop : Nat} {o : ReadOptions}
+    (h : Internal.sliceFits input start stop o = true) : Internal.directFits (input.extract start stop) o = true := by
+  rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, sb, z⟩
+  simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hrn⟩, hsb⟩, hs⟩, -⟩, -⟩ := h
+  simp only [Option.isNone_iff_eq_none] at hb hd hg hst
+  subst hb hd hg hst hsb
+  have : (input.extract start stop).size < USize.size := by simp only [ByteArray.size_extract]; omega
+  cases rn <;> cases ls <;> simp_all [Internal.directFits]
+
+/-- Internal, not part of the interface, and may change: where the reader from the text, started at `start` in `input`, reads a
+value that ends by `stop`, followed by nothing but white space up to `stop`, it reads the same value in the copy of the part
+from `start` to `stop`, and reads it all. -/
+theorem Internal.text_of_slice {α : Type} [inst : FromJson α] {input : ByteArray} {start stop : Nat} {o : ReadOptions}
+    {x : α} {e : USize} (hf : Internal.sliceFits input start stop o = true)
+    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input
+        e).toNat) :
+    inst.fromText.text o (input.extract start stop) 0 = .ok x (e - start.toUSize) ∧
+      ¬ Internal.skipWs (input.extract start stop) (e - start.toUSize) < (input.extract start stop).usize := by
+  have hf' := hf
+  simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf'
+  obtain ⟨⟨⟨-, hs⟩, h1⟩, h2⟩ := hf'
+  have hst : start.toUSize.toNat = start := USize.toNat_ofNat_of_lt' (by omega)
+  have w := Internal.Win.extract (s := start.toUSize) (stop := stop) hs (by omega) h2
+  rw [hst] at w
+  have hsz : (input.extract start stop).size = stop - start := by simp only [ByteArray.size_extract]; omega
+  have hb := inst.fromText.loc.bound h hs
+  have h' := inst.fromText.loc.win w (Nat.le_refl _) h (by omega)
+  rw [USize.sub_self] at h'
+  refine ⟨h', fun hl => ?_⟩
+  have e1 := Internal.skipWs_win w e (by omega) (by omega)
+  rw [USize.lt_iff_toNat_lt, w.usize_toNat] at hl
+  omega
+
+/-- **A part of a text, read in place**: where the reader from the text of an instance, started at `start` in `input`, reads a
+value that ends by `stop`, followed by nothing but white space up to `stop`, `fromBytes?` gives this value for the copy of the
+part from `start` to `stop`. This needs only that the reader reads in a window as in the text (`Internal.Local`), which every
+reader from the text has. -/
+theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : ByteArray} {start stop : Nat} {o : ReadOptions}
+    {x : α} {e : USize} (hf : Internal.sliceFits input start stop o = true)
+    (h : inst.fromText.text o input start.toUSize = .ok x e) (he : e.toNat ≤ stop) (hw : stop ≤ (Internal.skipWs input
+        e).toNat) :
+    fromBytes? α (input.extract start stop) o = .ok x := by
+  obtain ⟨h', hend⟩ := Internal.text_of_slice hf h he hw
+  obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.directFits_of_sliceFits hf) h' hend
+  have hr' : FromJson.read d.root = .ok x := hr
+  simp only [fromBytes?, hp, hr']
+
+/-- Internal, not part of the interface, and may change: whether the bytes of `a` from `i` to `j` are all white space. It looks
+at no byte from `j` on, so that a check after a value, or of a blank line, costs no more than the bytes up to `j`. -/
+def Internal.wsTo (a : @& ByteArray) (i j : Nat) : Bool :=
+  if i < j then
+    if h : i < a.size then Internal.isWs a[i] && Internal.wsTo a (i + 1) j else true
+  else true
+termination_by j - i
+
+theorem Internal.wsTo_ws {a : ByteArray} {i j : Nat} (h : Internal.wsTo a i j = true) :
+    ∀ k, i ≤ k → k < j → (hk : k < a.size) → Internal.isWs a[k] = true := by
+  fun_induction Internal.wsTo a i j with
+  | case1 i hij hi ih =>
+    simp only [Bool.and_eq_true] at h
+    intro k hik hkj hk
+    by_cases e : k = i
+    · subst e; exact h.1
+    · exact ih h.2 k (by omega) hkj hk
+  | case2 i hij hi => intro k hik hkj hk; omega
+  | case3 i hij => intro k hik hkj hk; omega
+
+/-- Where `wsTo a i j` is false, a byte from `i` to `j` is not white space. -/
+theorem Internal.wsTo_not_ws {a : ByteArray} {i j : Nat} (h : Internal.wsTo a i j = false) :
+    ∃ k, i ≤ k ∧ k < j ∧ ∃ hk : k < a.size, Internal.isWs a[k] = false := by
+  fun_induction Internal.wsTo a i j with
+  | case1 i hij hi ih =>
+    rcases hw : Internal.isWs a[i] with _ | _
+    · exact ⟨i, Nat.le_refl _, hij, hi, hw⟩
+    · rw [hw, Bool.true_and] at h
+      obtain ⟨k, h1, h2, h3⟩ := ih h
+      exact ⟨k, by omega, h2, h3⟩
+  | case2 i hij hi => cases h
+  | case3 i hij => cases h
+
+/-- Where the bytes from `e` to `stop` are white space, `skipWs` from `e` goes at least to `stop`. -/
+theorem Internal.skipWs_of_wsTo {a : ByteArray} {e : USize} {stop : Nat} (hs : a.size < USize.size) (h2 : stop ≤ a.size)
+    (h : Internal.wsTo a e.toNat stop = true) : stop ≤ (Internal.skipWs a e).toNat := by
+  have hu : a.usize.toNat = a.size := by simp [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat_of_lt' hs]
+  have hw := Internal.wsTo_ws h
+  clear h
+  fun_induction Internal.skipWs a e with
+  | case1 i hi hb ih =>
+    have hs1 := Internal.toNat_succ hi
+    by_cases hlt : i.toNat < stop
+    · exact ih (fun k h1 h3 hk => hw k (by omega) h3 hk)
+    · have := Internal.le_skipWs a (i + 1); omega
+  | case2 i hi hb =>
+    by_cases hlt : i.toNat < stop
+    · have hl := Internal.lt_size hi
+      have := hw i.toNat (Nat.le_refl _) hlt hl
+      rw [Internal.uget_eq_tw hi] at hb
+      rw [this] at hb; exact absurd rfl hb
+    · omega
+  | case3 i hi =>
+    rw [USize.lt_iff_toNat_lt, hu] at hi; omega
+
+/-- Internal, not part of the interface, and may change: `fromSlice?`, as it is compiled. Where the options allow it
+(`Internal.sliceFits`), the reader from the text runs in place; where it does not read the whole part, the part is copied and
+read by `fromBytes?`. The check after the value looks at no byte from `stop` on (`Internal.wsTo`). -/
+def Internal.fromSliceFast? (α : Type) [inst : FromJson α] (input : ByteArray) (start stop : Nat) (o : ReadOptions := {}) :
+    Except ReadError α :=
+  if Internal.sliceFits input start stop o then
+    match inst.fromText.text o input start.toUSize with
+    | .ok x e =>
+      if e.toNat ≤ stop && Internal.wsTo input e.toNat stop then .ok x else fromBytes? α (input.extract start stop) o
+    | .fail => fromBytes? α (input.extract start stop) o
+  else fromBytes? α (input.extract start stop) o
+
+@[csimp] theorem Internal.fromSlice?_fast : @fromSlice? = @Internal.fromSliceFast? := by
+  funext α inst input start stop o
+  unfold Internal.fromSliceFast? fromSlice?
+  split
+  · next hf =>
+    split
+    · next x e h =>
+      split
+      · next hc =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        have hf' := hf
+        simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq] at hf'
+        exact Internal.fromBytes?_of_slice hf h hc.1 (Internal.skipWs_of_wsTo hf'.1.1.2 hf'.2 hc.2)
+      · rfl
     · rfl
   · rfl
 
