@@ -379,14 +379,12 @@ def show_number(n: Number, o: Options) -> str:
            *(str(i) if i is not None and lo <= i < hi else "r" for lo, hi in sizes)]
     if o.max_zeros is None and exp > 400:
         return ";".join(out)
-    for negative_too in (True, False):
-        if exp < 0 or (sign and not negative_too):
-            out.append("r")
-        elif o.max_zeros is not None and exp > o.max_zeros:
-            out.append("z")
-        else:
-            out.append(("-" if sign else "") + digits + "0" * exp)
-    return ";".join(out)
+    # `int?` and `nat?` under `integers := .plain`, the default: only plain digits, `-0` not (`notPlainInteger`, shown `?`); the
+    # digits are read as they stand, so `maxZeros` plays no part
+    if not re.fullmatch(r"-?\d+", n.text) or n.text == "-0":
+        return ";".join(out + ["?", "?"])
+    value = str(int(n.text))
+    return ";".join(out + [value, "r" if sign else value])
 
 
 def show_text(t: Text, o: Options) -> str:

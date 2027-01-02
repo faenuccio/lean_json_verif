@@ -53,7 +53,7 @@ theorem digitsVal_pos {int : List Char} (h : IntText int) (h0 : int ≠ ['0']) :
     rw [digitsVal_cons, digit_val]
     have : 49 ≤ _ := hd.1
     refine Nat.lt_of_lt_of_le ?_ (Nat.le_add_right _ _)
-    exact Nat.mul_pos (by simp [Char.le_def] at this ⊢; omega) (Nat.pow_pos (by decide))
+    exact Nat.mul_pos (by simp at this ⊢; omega) (Nat.pow_pos (by decide))
 
 theorem plainSign_inj {n n' : Bool} {u v : List Char} (hu : ∀ r, u ≠ '-' :: r) (hv : ∀ r, v ≠ '-' :: r)
     (e : (if n then ['-'] else []) ++ u = (if n' then ['-'] else []) ++ v) : n = n' ∧ u = v := by

@@ -376,7 +376,10 @@ the tree. `writeBytes` gives bytes, `writeTo` writes to a stream.
 | `digitStrings` | `false`: `UInt64` and `USize` only from a number | `true`: also from the string of its digits, such as `"18446744073709551615"` |
 | `skipBom` | `false`: a byte order mark is an error | `true` |
 
-A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.
+A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`. Of the two errors,
+the one earlier in the text is reported, with one exception: under `repeatedNames := .reject` and `loneSurrogates := .onAccess`,
+both defaults, a repeated name is found while the text is read, and a lone surrogate only when the tree is built, so a repeated name
+is reported before a lone surrogate that stands before it.
 
 ```lean
 def careful : ReadOptions where

@@ -118,7 +118,7 @@ instance : JsonMeans Int where
 
 theorem Doc.Node.IntegerOk.allows {d : Doc} {n : d.Node} {x : Decimal} (h : n.IntegerOk x) :
     d.options.integers = .whole → JsonNumber.Allows d.options.maxZeros x.exponent.toNat := by
-  intro hw; unfold Doc.Node.IntegerOk at h; rw [if_pos hw] at h; exact h
+  intro hw; unfold Doc.Node.IntegerOk at h; rw [ite_eq_left hw] at h; exact h
 
 instance {b : Nat} : FromJsonSpecBelow b Int where
   reads_ok h _ _ hx := by

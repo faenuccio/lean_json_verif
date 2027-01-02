@@ -71,7 +71,7 @@ theorem Says.intNum?_ok (h : n.Says c) {t : String} {y : JsonNumber} :
     rw [ite_eq_left (show n.code = kNumber from h.code)] at e ⊢
     by_cases hp : d.options.integers = .whole ∨ Internal.plainAt d.bytes n.start.toUSize n.endOf.toUSize = true
     · rw [ite_eq_left hp, e]
-      simp only [true_and, iff_self_and]
+      simp only [iff_self_and]
       intro _; rcases hp with hp | hp; exact .inl hp; exact .inr (k.1 hp)
     · rw [ite_eq_right hp]
       simp only [fail, reduceCtorEq, false_iff, not_and]
@@ -122,14 +122,15 @@ theorem integerOk_iff {x : Decimal} : n.IntegerOk x ↔
       (d.options.integers ≠ .whole → n.WrittenPlain) := by
   unfold IntegerOk
   by_cases hw : d.options.integers = .whole
-  · rw [if_pos hw, JsonNumber.allows_iff]
+  · rw [ite_eq_left hw, JsonNumber.allows_iff]
     constructor
     · rintro ⟨h1, h2⟩; exact ⟨fun _ => ⟨h1, by unfold zeroCap at h2; omega⟩, fun h => absurd hw h⟩
     · rintro ⟨h1, -⟩; obtain ⟨a, b⟩ := h1 hw; exact ⟨a, by unfold zeroCap; omega⟩
   · simp [hw]
 
 /-- **Every integer of the document is written in plain digits**, or the options read integers as `.whole`: then each reader of
-integers reads every integer of its type (`FromJsonSpecBelow.reads_exists`). -/
+integers reads every integer of its type (`FromJsonSpecBelow.reads_exists`). It covers every number of the document whose value
+is whole, not only those that are read as integers: `1.0` where a `Float` is read breaks it too. -/
 @[expose] def _root_.JsonLib.Doc.PlainIntegers (d : Doc) : Prop :=
   d.options.integers = .whole ∨ ∀ (n : d.Node) (x : Decimal), n.Says (.number x) → (∃ i : Int, x.toRat = i) → n.WrittenPlain
 

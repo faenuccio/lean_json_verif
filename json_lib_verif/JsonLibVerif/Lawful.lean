@@ -129,15 +129,15 @@ end
 
 instance : JsonOk Bool := {}
 instance {b : Nat} : LawfulJsonBelow b Bool where
-  read_toJson h _ hp := fun ⟨_, hv, he⟩ _ => h.bool?.2 (content_bool hv he)
+  read_toJson h _ _ := fun ⟨_, hv, he⟩ _ => h.bool?.2 (content_bool hv he)
 
 instance : JsonOk String := {}
 instance {b : Nat} : LawfulJsonBelow b String where
-  read_toJson h _ hp := fun ⟨_, hv, he⟩ _ => h.str?_ok.2 (content_string hv he)
+  read_toJson h _ _ := fun ⟨_, hv, he⟩ _ => h.str?_ok.2 (content_string hv he)
 
 instance : JsonOk JsonNumber := {}
 instance {b : Nat} : LawfulJsonBelow b JsonNumber where
-  read_toJson h _ hp := fun ⟨_, hv, he⟩ _ => h.num?_ok.2 (content_number hv he)
+  read_toJson h _ _ := fun ⟨_, hv, he⟩ _ => h.num?_ok.2 (content_number hv he)
 
 /-- An integer needs as many zeros as it has at its end, `1000` three, if the reader allows a number of zeros
 (`ReadOptions.zerosAllowed`: with `integers := .whole`). (They count although they stand in the text: it is written `1000`.) -/

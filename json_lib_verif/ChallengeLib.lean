@@ -453,8 +453,10 @@ theorem JsonLib.Guarantee.typed_right
     {x : α} (h : fromBytes? α a o = .ok x) :
     ∃ T c, (Doc.declaration o).Says a T c ∧ Means o c x := sorry
 
-/-- And something is read whenever the text gives a document, its integers are written as the option `integers` asks
-(`Doc.PlainIntegers`: in plain digits, unless the option is `.whole`), and there is a datum that is right for it. -/
+/-- And something is read whenever the text gives a document, its integers are written as the option `integers` asks, and there
+is a datum that is right for it. `Doc.PlainIntegers` is about every number of the document whose value is whole, not only those
+that the type reads as integers: unless the option is `.whole`, each must be in plain digits, so a document with `1.0` or `1e3`
+anywhere, even where a `Float` is read, does not meet it. -/
 theorem JsonLib.Guarantee.typed_exists
     {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
     {T : List Char} {c : Content} (hT : (Doc.declaration o).Says a T c) {d : Doc}
@@ -498,7 +500,8 @@ theorem JsonLib.Guarantee.node_decode_right {α : Type} [FromJson α] [JsonMeans
     {c : Content} (h : n.Says c) {x : α} (hx : n.decode? α = .ok x) : Means d.options c x := sorry
 
 /-- And `decode?` reads something whenever something is right for what the node says, if the integers of the document are
-written as the option `integers` asks. -/
+written as the option `integers` asks (`Doc.PlainIntegers`, about every whole-valued number of the document, not only those read
+as integers). -/
 theorem JsonLib.Guarantee.node_decode_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
     {c : Content} (h : n.Says c) (hp : d.PlainIntegers) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x := sorry
 
@@ -1026,8 +1029,9 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
   says, so the code of `Doc.Node.zeros`, which goes through the index, need not be read.
 * *For integers in plain digits*: `PlainNumeral` (`Plain.lean`), the texts `-?(0|[1-9][0-9]*)` other than `-0`, and
   `Doc.Node.WrittenPlain`, that the node stands for such a text (`Doc.Node.TextIs`, with `Doc.Node.endOf` of the library and
-  `Internal.pos`, `Describes.lean`, the number of bytes of a text). `Doc.PlainIntegers` (`Numbers.lean`): every integer of a
-  document is so written, or the option `integers` is `.whole`; a hypothesis where something has to be read. `ReadOptions.zerosAllowed`
+  `Internal.pos`, `Describes.lean`, the number of bytes of a text). `Doc.PlainIntegers` (`Numbers.lean`): every number of a
+  document whose value is whole is so written, not only those that are read as integers, or the option `integers` is `.whole`; a
+  hypothesis where something has to be read. `ReadOptions.zerosAllowed`
   (`Numbers.lean`), with `Internal.JsonNumber.zeroBound` of the library: the zeros that `Ok` counts for `Int` and `Nat`.
   `Json.ZerosWithin` (`WrittenPlain.lean`), with `Json.AllNumbers` and `Internal.ZerosFit` (`WriteNumber.lean`): each number of a
   tree has at most so many zeros at its end, the condition under which the writer puts an integer in plain digits.

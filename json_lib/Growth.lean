@@ -923,16 +923,17 @@ def decodeKind {α : Type} : Except ReadError α → Option (DecodeError.Kind ×
   | .error (.decode e) => some (e.kind, e.path)
   | _ => none
 
-/-- The budget for the zeros of all integers, as compiled: 100000 times `1e5000` (700 KB) is refused at the third number with a
-budget of 10000 zeros, before an integer is computed; exactly at the budget, and with ordinary numbers, the result is that of
-`fromBytes?`. -/
+/-- The budget for the zeros of all integers, as compiled, with `integers := .whole`, under which `1e5000` is an integer: 100000
+times `1e5000` (700 KB) is refused at the third number with a budget of 10000 zeros, before an integer is computed; exactly at the
+budget, and with ordinary numbers, the result is that of `fromBytes?`. -/
 def budgetHolds (_ : Unit) : Bool :=
   let large (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e5000") ++ "]"
+  let w : ReadOptions := { integers := .whole }
   let ordinary := "[" ++ list 1000 (fun i => s!"\{\"id\":{i},\"price\":{i}.5,\"count\":{i * 10}}") ++ "]"
-  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000) == some (.expansionBudget 10000, #[.index 2]) &&
-  decodeKind (fromStringWithin? (Array Int) (large 2) 9999) == some (.expansionBudget 9999, #[.index 1]) &&
-  (fromStringWithin? (Array Int) (large 2) 10000).toOption == (fromString? (Array Int) (large 2)).toOption &&
-  (fromStringWithin? (Array Int) (large 2) 10000).toOption.isSome &&
+  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000 w) == some (.expansionBudget 10000, #[.index 2]) &&
+  decodeKind (fromStringWithin? (Array Int) (large 2) 9999 w) == some (.expansionBudget 9999, #[.index 1]) &&
+  (fromStringWithin? (Array Int) (large 2) 10000 w).toOption == (fromString? (Array Int) (large 2) w).toOption &&
+  (fromStringWithin? (Array Int) (large 2) 10000 w).toOption.isSome &&
   (fromStringWithin? (Array Json) ordinary 10000).toOption == (fromString? (Array Json) ordinary).toOption &&
   (fromStringWithin? (Array Json) ordinary 10000).toOption.isSome
 

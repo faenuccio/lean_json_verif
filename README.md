@@ -121,9 +121,17 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 * `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. By default only numbers are read. With the
   option `digitStrings := true` strings are read too, so data that it wrote with such fields are read as before. But it reads only
   strings, so **it does not read such fields from data written now**.
-* **The default of a field counts when the field is absent.** Before, an absent `b : Option Nat := some 3` was `none`, and is now
-  `some 3`; an absent `port : Nat := 80` was an error, and is now 80. The earlier library left out a field `e? : Option Nat := some 7`
-  that was `none`, so such a datum is now read as `some 7`, without an error. (Now `null` is written for it.)
+* **Data that Lean core wrote.** Four defaults refuse what core accepts or writes:
+  * `"a": null` for a field `a : Option Nat` that is `none`, which core writes: `null` is an error, and `none` is left out. The
+    attribute `@[json_null_as_none]` on the type reads both `null` and absence as `none`, as core does.
+  * Unknown members, which core ignores, are errors, unless the type has `@[json_allow_unknown]`.
+  * A repeated name in an object, of which core keeps the last member, is an error, unless the options say
+    `repeatedNames := .keepLast`.
+  * An integer written otherwise than in plain digits (below) is refused, unless the options say `integers := .whole`.
+* **The default of a field counts when the field is absent.** An absent `port : Nat := 80` was an error, and is now 80. A field of
+  a type `Option` with a default other than `none`, as `b : Option Nat := some 3`, is refused by deriving, unless the type has
+  `@[json_null_as_none]`; with it, an absent `b` is `some 3` (it was `none`), and a field `e? : Option Nat := some 7` that core
+  left out for `none` is read as `some 7`, without an error.
 * **An integer is read only in plain digits** by default, as `-?(0|[1-9][0-9]*)` without `-0`: `1.0`, `1e3` and `-0` are refused as a
   `Nat`, an `Int` or another integer type, with the error `notPlainInteger`. The option `integers := .whole` reads every number whose
   value is an integer, as `1.0` and `100e-2`, within the option `maxZeros` (and never more than `2^32 - 1` zeros). `==` on trees
