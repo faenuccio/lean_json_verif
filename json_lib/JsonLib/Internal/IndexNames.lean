@@ -48,7 +48,9 @@ last bytes. -/
   | .object o _ => o + 1
   | _ => 0
 
-/-- `go`, and whether no object has a repeated name (`true`), or this has not been seen. -/
+/-- `go`, and whether no object has a repeated name (`true`), or this has not been seen. A name is compared with those before it
+only within the first 256 entries of its object, so that each comparison is bounded: the numbers of names can repeat without end
+(`"a0"` to `"a9999"` have 40), and beyond that an object is left to the check after the index (`objectionChecked?`). -/
 def goNames (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stack) (mask : UInt64) (saved : List UInt64) :
     Indexed × Bool :=
   let j := skipWs a i
@@ -99,7 +101,7 @@ def goNames (a : @& ByteArray) (m : Mode) (i : USize) (t : Array Nat) (st : Stac
             if a.uget c (lt_size h') = 0x3A then
               let p := t.size
               let t := t.push (stringEntry j e v)
-              if v % 2 = 0 ∧ mask != 0xFFFFFFFFFFFFFFFF then
+              if v % 2 = 0 ∧ mask != 0xFFFFFFFFFFFFFFFF ∧ p < openFirstName st + 256 then
                 let s := wordSig a j e
                 if (mask >>> s) &&& 1 != 0 then
                   if earlierSameFast a t p (openFirstName st) = 0 then goNames a .value (c + 1) t st mask saved
@@ -681,7 +683,7 @@ theorem goNames_fresh (hsz : a.size < USize.size) (hsT : StringsEnd a T) {m : Mo
     | .object o st, hb, hcl, htop, hK, hfast, hkd, hfr, ih, hg =>
       obtain ⟨B, C, D⟩ := name_step hsT hb hcl htop hK h1 h2 hcond.1 (.inl ⟨bit_of_bne hbit, hfast, rfl⟩)
       exact ih B hkd C hfr D hg
-  | case20 i t st mask saved j h b _ v e hie c hc _ t' hcond s hbit ih =>
+  | case20 i t st mask saved j h b _ v e hie c hc _ p t' hcond s hbit ih =>
     intro hb hkd hcl hfr htop hg
     obtain ⟨h1, h2⟩ := string_end2 hsz h hie
     have hK := kept_of hg (hb.mono (by simp +zetaDelta))

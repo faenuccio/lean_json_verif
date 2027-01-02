@@ -510,8 +510,9 @@ def others : List Case :=
    onRoot "int?, many digits" digits fun d => d.root.int?.toOption.elim 0 fun i => (i % 10).toNat,
    onRoot "nat?, many digits" digits fun d => d.root.nat?.toOption.elim 0 (· % 10),
    onRoot "float?, many digits" digits fun d => d.root.float?.toOption.elim 0 (·.toBits.toNat % 10),
-   -- without a limit, as with one the number is refused
-   case "int? and nat?, many zeros to write out" (fun n => (Doc.parse s!"7e{n}" { maxZeros := none }).toOption)
+   -- without a limit, as with one the number is refused; with `integers := .whole`, as in plain digits `7e{n}` is no integer
+   case "int? and nat?, many zeros to write out"
+     (fun n => (Doc.parse s!"7e{n}" { maxZeros := none, integers := .whole }).toOption)
      (·.elim 0 fun d => (d.root.int?.toOption.elim 0 fun i => (i % 11).toNat) + d.root.nat?.toOption.elim 0 (· % 11)),
    onRoot "find?, long path" (fun n => "".pushn '[' n ++ "0" ++ "".pushn ']' n) fun d =>
      ((d.root.find? (Array.replicate (d.bytes.size / 2) (.index 0))).toOption.bind id).elim 0 (·.start),
@@ -525,7 +526,7 @@ def others : List Case :=
    typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
    case "fromStringWithin?: Array Int, each with zeros" (fun n => array n fun i => s!"{i}e3") fun s =>
-     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000),
+     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000 { integers := .whole }),
    typed "Array UInt64, in strings" (Array UInt64) Array.size (fun n => array n fun i => s!"\"{i}\"") { digitStrings := true },
    typed "UInt64, a long string of digits" UInt64 UInt64.toNat (fun n => "\"".pushn '7' (100 * n) ++ "\"") { digitStrings := true },
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
@@ -534,7 +535,9 @@ def others : List Case :=
    typed "Array String" (Array String) Array.size fun n => array n fun i => s!"\"\\n{i}\"",
    typed "Array (Option Int × Bool)" (Array (Option Int × Bool)) Array.size fun n => array n fun _ => "[null,true]",
    typed "TreeMap" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}",
-   typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}",
+   -- with `keepLast`, as by default the second name is refused
+   typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size (fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}")
+     { repeatedNames := .keepLast },
    case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (Array Nat) j).toOption.elim 0 Array.size),
    writes "TreeMap" fun n => (List.range n).foldl (fun (m : Std.TreeMap String Nat) i => m.insert (toString i) i) {},
    writes "TreeMap of TreeMaps" fun n => (List.range n).foldl
