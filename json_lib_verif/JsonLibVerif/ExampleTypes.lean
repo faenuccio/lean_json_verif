@@ -17,15 +17,15 @@ namespace JsonLib.ExampleTypes
 structure NoField where
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-@[json_allow_unknown] structure NoFieldLenient where
+@[json_skip_unknown] structure NoFieldLenient where
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Single where
   a : Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-/-- With `json_allow_unknown` a member of another name is skipped. -/
-@[json_allow_unknown] structure SingleLenient where
+/-- With `json_skip_unknown` a member of another name is skipped. -/
+@[json_skip_unknown] structure SingleLenient where
   a : Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 

@@ -584,7 +584,7 @@ def quote(s: str, ascii_only: bool = False) -> str:
 
 
 def number_text(sign: bool, digits: str, exp: int, canonical: bool = False, plain_zeros: int | None = 5000) -> str:
-    """All digits, unless the number is under 10^-6, or has more than `plain_zeros` zeros at its end (the option `plainZeros`, by
+    """All digits, unless the number is under 10^-6, or has more than `plain_zeros` zeros at its end (the option `maxZeros`, by
     default 5000), or canonically more than 20 zeros at its end or 21 digits before the point (ECMAScript, Number::toString)."""
     out, n = "-" if sign else "", len(digits) + exp
     if digits == "0":

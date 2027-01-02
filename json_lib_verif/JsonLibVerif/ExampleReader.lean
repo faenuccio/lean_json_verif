@@ -69,7 +69,7 @@ In a section with `@[expose]` other modules, too, can unfold what is generated. 
 
 /-- The same data, for the derived reader. By default a derived reader refuses unknown members and reads a member of an `Option`
 field as the type inside; the two attributes give it the behaviour of the reader written by hand. -/
-@[json_allow_unknown, json_null_as_none] structure FastServer extends Server
+@[json_skip_unknown, json_null_as_none] structure FastServer extends Server
   deriving FromJson, FromJsonSpec, FromJsonErrors
 
 /-- The definition that `FromJsonSpec` generates for a structure. -/

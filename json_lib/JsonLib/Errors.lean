@@ -90,7 +90,7 @@ inductive DecodeError.Kind where
   /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
   the error. -/
   | missingField (name : String)
-  /-- A member whose name is of no field, in a derived type without `@[json_allow_unknown]`. That the type has no field of this name is known from the reader, and not part
+  /-- A member whose name is of no field, in a derived type without `@[json_skip_unknown]`. That the type has no field of this name is known from the reader, and not part
   of what is proved of the error. -/
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8`, the string `"18446744073709551616"` as `UInt64` -/

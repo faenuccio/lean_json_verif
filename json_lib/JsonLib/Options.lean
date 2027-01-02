@@ -73,7 +73,8 @@ structure ReadOptions where
   stores the number exactly, and fixed-width integer and `Float` conversions are unaffected. With `integers := .plain`, the
   default, it does not apply, since the zeros are written out in the text.
 
-  Defaults to 5000. With `none`, a short number can expand into a very large integer. Keep a limit if you don't control
+  Defaults to 5000, as `WriteOptions.maxZeros`, the most zeros with which the writer puts a number in plain digits. With `none`,
+  a short number can expand into a very large integer. Keep a limit if you don't control
   the input, and use `fromBytesWithin?` to also bound total expansion across the input. Whatever the limit, a number that would
   need more than `2^32 - 1` zeros is refused with `tooManyZeros`. -/
   maxZeros : Option Nat := some 5000
@@ -101,9 +102,10 @@ structure WriteOptions where
   /-- Write the characters from U+0080 on as `\u` escapes. -/
   asciiOnly : Bool := false
   /-- The most zeros at its end with which a number is written in plain digits, such as `1000`; a number that needs more is written
-  with an exponent, such as `1e+5001`. `none`: always in plain digits. The default, 5000, is the default `maxZeros` of the reader.
+  with an exponent, such as `1e+5001`. `none`: always in plain digits. It pairs with `ReadOptions.maxZeros`, the most zeros that
+  the reader writes out for an integer: the default of both is 5000, so what is written with the default is read back by default.
   Each setting gives one form for each number. `Json.writeCanonical` has its own rule, that of ECMAScript. -/
-  plainZeros : Option Nat := some 5000
+  maxZeros : Option Nat := some 5000
   deriving DecidableEq, Repr
 
 end JsonLib

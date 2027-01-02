@@ -91,7 +91,7 @@ def halfHuge : Nat := 2 ^ 1024 - 2 ^ 970
 
 /-- Writing a float: its 64 bits, and the text of `JsonNumber.ofFloat?` written by `write`. The digits are those of Python 3's
 `repr` (the fewest that read back to the float, and of these the nearest), put in the form of `pushParts` by a separate
-program from the decimal value: the digits and up to 5000 zeros (the default `plainZeros`), else `d.ddde+x`; below 10^-6 with more than six
+program from the decimal value: the digits and up to 5000 zeros (the default of `WriteOptions.maxZeros`), else `d.ddde+x`; below 10^-6 with more than six
 places, `d.ddde-x`, else the places after `0.` or the point. Both zeros give `0`. -/
 def floats : List (UInt64 × String) := [
   (0x3FB999999999999A, "0.1"), -- 0.1
@@ -126,7 +126,7 @@ def floats : List (UInt64 × String) := [
 /-- Writing a number read from a text, in an array with a second number so that the writer has a run of scalars (`pushRun` in
 the fast mode). The expected text is the exact decimal value of the text in the form of `pushParts`, from the same separate
 program as above (Python 3 `decimal`). The cases: the thresholds 10^-6 and of 20 zeros (the most that the routine for runs writes
-in place, leaving more to Lean) and 5000 zeros (the default `plainZeros`), trailing zeros, every form of zero, a
+in place, leaving more to Lean) and 5000 zeros (the default of `WriteOptions.maxZeros`), trailing zeros, every form of zero, a
 coefficient at 2^63 - 1 and 2^63 (the routine for runs takes it as a word below 2^63 and leaves larger ones to Lean), exponents at
 2^31 - 1 and -2^31 (the bounds of a scalar `Int`, which the routine takes as a word) and one beyond each (left to Lean), and the
 longest number the routine writes in place: `-` with 19 digits and 20 zeros, 40 bytes. -/
@@ -373,7 +373,7 @@ def jsNumbers : List (String × Option String) := [
 
 /-- Numbers whose value is 0, with an exponent, written in the usual form: `0` (a `JsonNumber` of value 0 has the exponent 0,
 by design; RFC 8259 §6 gives them all the value zero). And 1.2 · 10^21 as a float, written in the usual form, which has no
-exponent up to 5000 zeros (the default `plainZeros`): the digits `12` and 20 zeros. Both rules are those of `write` in `README.md` ("Numbers"). -/
+exponent up to 5000 zeros (the default of `WriteOptions.maxZeros`): the digits `12` and 20 zeros. Both rules are those of `write` in `README.md` ("Numbers"). -/
 def zeros : List (String × String) := [
   ("[0e5,0e30,-0e30,0.0e-30,0E+5]", "[0,0,0,0,0]"),
   ("[1.2e21,1.2e21]", "[1200000000000000000000,1200000000000000000000]")]

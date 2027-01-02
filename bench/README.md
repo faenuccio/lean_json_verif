@@ -140,7 +140,7 @@ defines the `Library` described in `drivers/lean/Harness.lean`. The steps before
 
 The library refuses repeated names, unknown members and `null` for an absent `Option` by default since the strict defaults. The
 charts keep measuring what the earlier steps did: `strict` reads with `repeatedNames := .keepLast`, and gives the types of the
-benchmark `@[json_allow_unknown, json_null_as_none]`, since the data has `"email": null` and the like. The default that refuses repeated
+benchmark `@[json_skip_unknown, json_null_as_none]`, since the data has `"email": null` and the like. The default that refuses repeated
 names is measured separately, with the option `names=reject`. The list has 67 steps; steps 35 to 47 (#90 to #122, and the same version all in Lean) were added after the measurements of #60 to #86 below, for the final run.
 
 A step with `pure = true` is built all in Lean, without the routines in C that the library has from #122 on (see "The routines in C" in

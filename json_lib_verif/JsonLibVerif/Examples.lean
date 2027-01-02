@@ -263,7 +263,7 @@ def servers (s : String) (o : ReadOptions := {}) : String :=
 
 #guard servers "[{\"host\":\"a\"},{\"port\":1000,\"host\":\"b\",\"tags\":[\"c\"],\"note\":\"d\"}]" =
   "a:80#[]none, b:1000#[c](some d)"
--- a member of no field is an error, unless the type has `@[json_allow_unknown]`
+-- a member of no field is an error, unless the type has `@[json_skip_unknown]`
 #guard servers "[{\"host\":\"a\",\"x\":[{}]}]" = "line 1, column 14, at [0]: unknown field \"x\""
 -- `null` is not absence for an `Option` field either: `note` is a string when it is there
 #guard servers "[{\"host\":\"a\",\"note\":null}]" = "line 1, column 21, at [0].note: expected string, found null"
@@ -445,17 +445,17 @@ def uint64 (s : String) (o : ReadOptions := { integers := .whole, digitStrings :
 -- what the comment on `JsonOk Int` says
 #guard toJsonString (1000 : Nat) = "1000" && (fromString? Nat "1000" { integers := .whole, maxZeros := some 2 }).toOption = none &&
   (fromString? Nat "1000" { integers := .whole, maxZeros := some 3 }).isOk
--- An integer is written in plain digits up to `plainZeros` zeros at its end, by default 5000, with an exponent beyond.
+-- An integer is written in plain digits up to `maxZeros` zeros at its end, by default 5000, with an exponent beyond.
 #guard toJsonString (10 ^ 21) = "1000000000000000000000" && toJsonString (10 ^ 5000) = "1".pushn '0' 5000 &&
   toJsonString (10 ^ 5001) = "1e+5001" && toJsonString (-7 * 10 ^ 5001 : Int) = "-7e+5001"
-#guard toJsonString (10 ^ 20) { plainZeros := some 20 } = "100000000000000000000" &&
-  toJsonString (10 ^ 21) { plainZeros := some 20 } = "1e+21" && toJsonString (1000 : Nat) { plainZeros := some 0 } = "1e+3" &&
-  toJsonString (1234 : Nat) { plainZeros := some 0 } = "1234" && toJsonString (10 ^ 5001) { plainZeros := none } = "1".pushn '0' 5001
-#guard (json% [1e3, 1.5e30, 1e-7, 12e5001]).write { plainZeros := some 2 } = "[1e+3,1.5e+30,1e-7,1.2e+5002]"
+#guard toJsonString (10 ^ 20) { maxZeros := some 20 } = "100000000000000000000" &&
+  toJsonString (10 ^ 21) { maxZeros := some 20 } = "1e+21" && toJsonString (1000 : Nat) { maxZeros := some 0 } = "1e+3" &&
+  toJsonString (1234 : Nat) { maxZeros := some 0 } = "1234" && toJsonString (10 ^ 5001) { maxZeros := none } = "1".pushn '0' 5001
+#guard (json% [1e3, 1.5e30, 1e-7, 12e5001]).write { maxZeros := some 2 } = "[1e+3,1.5e+30,1e-7,1.2e+5002]"
 -- Each setting gives one form for each number: the text is read back as the same number, with the setting of the writer as
 -- the limit of the reader with `integers := .whole`.
 #guard [some 0, some 20, some 5000, none].all fun z => [0, 7, 1000, 10 ^ 21, 123 * 10 ^ 4000].all fun n : Nat =>
-  (fromString? Nat (toJsonString n { plainZeros := z }) { integers := .whole, maxZeros := none }).toOption == some n
+  (fromString? Nat (toJsonString n { maxZeros := z }) { integers := .whole, maxZeros := none }).toOption == some n
 
 /-! ## A reader that leaves its node
 
@@ -570,7 +570,7 @@ def twice := "{\"a\":1,\"a\":2}"
 #guard read Single twice { repeatedNames := .keepAll } = "line 1, column 8: repeated name \"a\""
 #guard read Single twice { repeatedNames := .reject } = "line 1, column 8: repeated name \"a\""
 #guard read Single "{\"a\":\"x\",\"a\":2}" { repeatedNames := .keepLast } = "{ a := 2 }"
--- a repeated name of no field is skipped with the rest of its members, in a type with `@[json_allow_unknown]`
+-- a repeated name of no field is skipped with the rest of its members, in a type with `@[json_skip_unknown]`
 #guard read SingleLenient "{\"b\":1,\"b\":2,\"a\":3}" { repeatedNames := .keepAll } = "{ a := 3 }"
 -- A name in a path stands in quotation marks if it is empty or could be taken for something else.
 #guard read (Std.TreeMap String (Std.TreeMap String Nat)) "{\"\":{\"a\":1.5}}" = "line 1, column 10, at \"\".a: expected an integer of type Nat in plain digits (option integers)"
@@ -660,7 +660,7 @@ def fromText? (α : Type) [FromJson α] (s : String) : Bool :=
 #guard fromText? (Pair Nat (Pair Bool String)) "{\"fst\":1,\"snd\":{\"fst\":true,\"snd\":\"s\"}}"
 #guard fromText? Wide20 "{\"f0\":0,\"f3\":true,\"f5\":5,\"f8\":false,\"f10\":10,\"f13\":true,\"f15\":15,\"f18\":false}"
 #guard fromText? Named "{\"type\":\"t\"}"
--- it gives up on members out of order, unknown members of a type without `@[json_allow_unknown]` and names with escapes
+-- it gives up on members out of order, unknown members of a type without `@[json_skip_unknown]` and names with escapes
 #guard !fromText? Defaults "{\"b\":2,\"a\":1}"
 #guard !fromText? KnownMore "{\"a\":1,\"d\":2}"
 #guard !fromText? Single "{\"a\":1,\"other\":{\"X\":[true]}}"
@@ -715,7 +715,7 @@ def rewrite (s : String) (o : WriteOptions := {}) : String :=
   "[0.1,-2.5,100,1000000000000000000000,10000000000000000000000,5e-324,5.684341886080802e-14,0.30000000000000004,\
   0.3333333333333333]"
 #guard toJsonString 1.7976931348623157e308 = "17976931348623157".pushn '0' 292 &&
-  toJsonString 1.7976931348623157e308 { plainZeros := some 20 } = "1.7976931348623157e+308"
+  toJsonString 1.7976931348623157e308 { maxZeros := some 20 } = "1.7976931348623157e+308"
 #guard toJsonString [9007199254740993.0, 5e-324, -0.0, 0.0, Float.inf, -Float.inf, Float.nan] =
   "[9007199254740992,5e-324,0,0,\"Infinity\",\"-Infinity\",\"NaN\"]"
 #guard toJsonString #[(some "a\n", [(1 : Nat), 20]), (none, [])] = "[[\"a\\n\",[1,20]],[null,[]]]"
@@ -976,8 +976,8 @@ private def merged (target patch : Json) : String := (target.mergePatch patch).w
 #guard (json% {}).kind == .object && (json% null).kind == .null && (json% 1).kind == .number
 #guard toJsonString [1, 2] { layout := .indent } == "[\n  1,\n  2\n]" && toJsonString "é" { asciiOnly := true } == "\"\\u00e9\""
 
--- `json_allow_unknown` and `json_null_as_none` may stand on a type of another module, before its instances are derived
-attribute [json_allow_unknown, json_null_as_none] ExampleTypes.Elsewhere
+-- `json_skip_unknown` and `json_null_as_none` may stand on a type of another module, before its instances are derived
+attribute [json_skip_unknown, json_null_as_none] ExampleTypes.Elsewhere
 deriving instance FromJson, ToJson for ExampleTypes.Elsewhere
 #guard read ExampleTypes.Elsewhere "{\"size\":null,\"other\":1}" = "{ size := none }"
 #guard toJsonString ({ size := none } : ExampleTypes.Elsewhere) = "{\"size\":null}"

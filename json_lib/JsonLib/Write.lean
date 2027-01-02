@@ -67,7 +67,7 @@ def Internal.Layout.space : Layout → Internal.Space
     ⟨line, line, line, " ", false, some 5000⟩
 
 /-- The whitespace of the layout of the options, and their rule for numbers. -/
-def Internal.WriteOptions.space (o : WriteOptions) : Internal.Space := { Internal.Layout.space o.layout with zeros := o.plainZeros }
+def Internal.WriteOptions.space (o : WriteOptions) : Internal.Space := { Internal.Layout.space o.layout with zeros := o.maxZeros }
 
 theorem Internal.plain_options_space {o : WriteOptions} (h : (o.layout matches .compact) = true) :
     (Internal.WriteOptions.space o).IsPlain := by
@@ -127,7 +127,7 @@ def _root_.JsonLib.Internal.Json.appendToFast (j : @& Json) (out : String) : Str
 /-- What the compiled program runs in the fast mode for `Json.write`: in the compact layout, runs of scalars are written
 by one call (`Internal.writePlainValue`). -/
 def _root_.JsonLib.Internal.Json.writeRuns (j : @& Json) (o : WriteOptions := {}) : String :=
-  if o.layout matches .compact && o.plainZeros == some 5000 then Internal.writePlainValue o.asciiOnly j ""
+  if o.layout matches .compact && o.maxZeros == some 5000 then Internal.writePlainValue o.asciiOnly j ""
   else Internal.Json.writeFast j o
 
 /-- What the compiled program runs in the fast mode for `Json.appendTo`. -/

@@ -480,7 +480,7 @@ theorem Json.parse_written (j : Json) {o : WriteOptions} (hs : (j.write o).utf8B
 
 /-- **Theorem 14.** What `toJsonString` writes is read back, under all options without limits, if `Ok` holds for the datum and
 either the options read integers as `.whole` or each number of the tree has at most 5000 zeros at its end (`hw`), the rule of the
-writer for plain digits (`WriteOptions.plainZeros`). The only other condition is that the text fits into the memory that a machine
+writer for plain digits (`WriteOptions.maxZeros`). The only other condition is that the text fits into the memory that a machine
 can address. -/
 theorem fromString?_toJsonString {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (a : α)
     {r : ReadOptions} (ha : Ok r.zerosAllowed a) (hs : (toJsonString a).utf8ByteSize < USize.size) (hr : r.limits = {})

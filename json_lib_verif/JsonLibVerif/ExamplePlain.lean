@@ -310,7 +310,7 @@ structure ByTerm' extends BaseByTactic where
 #guard (fromString? ByTerm "{}").toOption.map (·.a) = some 4 && (fromString? ByTerm' "{}").toOption.map (·.a) = some 5
 
 /-! A second `json_names` would replace the first, so it is refused, wherever it stands. One on a structure that inherits adds to
-those of its parents. A second `json_allow_unknown` changes nothing. -/
+those of its parents. A second `json_skip_unknown` changes nothing. -/
 
 /--
 error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice`. One has to give all names: `json_names a => "x" b => "y"`
@@ -336,7 +336,7 @@ deriving instance ToJson for NamesTwice'
 @[json_names a => "x"] structure NamesOnce where
   a : Nat
 
-@[json_allow_unknown, json_allow_unknown, json_names b => "y"] structure NamesMore extends NamesOnce where
+@[json_skip_unknown, json_skip_unknown, json_names b => "y"] structure NamesMore extends NamesOnce where
   b : Nat
   deriving FromJson, ToJson
 
@@ -399,10 +399,10 @@ error: `json_names` on `JsonLib.ExamplePlain.Later` comes too late: there is an 
 attribute [json_names b => "c"] Later
 
 /--
-error: `json_allow_unknown` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+error: `json_skip_unknown` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
 -/
 #guard_msgs in
-attribute [json_allow_unknown] Late
+attribute [json_skip_unknown] Late
 
 /--
 error: `json_null_as_none` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
@@ -422,14 +422,14 @@ inductive LateFor (α : Type) where
 instance {α : Type} [FromJson α] : FromJson (LateFor α) := ⟨fun n => (FromJson.read n).map .a, none⟩
 
 /--
-error: `json_allow_unknown` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
+error: `json_skip_unknown` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
 -/
 #guard_msgs in
-attribute [json_allow_unknown] LateFor
+attribute [json_skip_unknown] LateFor
 
 structure InTime where
   a : Nat
-attribute [json_allow_unknown, json_names a => "c"] InTime
+attribute [json_skip_unknown, json_names a => "c"] InTime
 deriving instance FromJson, ToJson for InTime
 
 #guard toJsonString (InTime.mk 1) = "{\"c\":1}" && (fromString? InTime "{\"c\":1}").isOk && (fromString? InTime "{\"c\":1,\"a\":1}").isOk

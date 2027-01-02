@@ -40,7 +40,7 @@ that, what the C assumes of its inputs and of Lean's runtime, and how it is chec
   were found outside the library, with Python 3 (`float()`, `float.hex`, `repr`, `decimal`, `json.dumps`) or by exact arithmetic
   on integers: floats read from texts (zeros, underflow to ±0, the subnormals at both ends and the halves around the smallest,
   the boundary of overflow, ties to even at 2^53 and after 54 digits, more than 19 digits), floats and numbers written (the
-  thresholds of 20 zeros, the most written in place, of 5000 zeros, the default `plainZeros`, and of 10^-6, coefficients at 2^63, exponents at the bounds of a scalar `Int`, the longest number written in
+  thresholds of 20 zeros, the most written in place, of 5000 zeros, the default of `WriteOptions.maxZeros`, and of 10^-6, coefficients at 2^63, exponents at the bounds of a scalar `Int`, the longest number written in
   place), layouts (indents 0, 2 and 4, `asciiOnly`, every escape), errors with their place (where the index hands its stack to
   Lean), and trees read through the index. At the edges: numbers with the value 0 and an exponent (`0e30`), written `0`, and
   1.2e21 written with its 20 zeros; the numbers of ECMAScript, which `writeCanonical` writes in Lean in both builds (no routine

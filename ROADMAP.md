@@ -35,6 +35,7 @@ that whoever takes it up does not start again.
 | [Other representations of numbers](roadmap/number-representations.md) | A caller that accepts rounded values, or a real schema of fixed-point decimals |
 | [Verified assembly that writes memory](roadmap/assembly-writes-memory.md) | A version of `asm_extern` that can write memory |
 | [Features of the earlier library](roadmap/earlier-library.md) | Somebody who needs them |
+| [Writing 64-bit integers as strings](roadmap/digit-strings.md) | A real need; a conversion to a string by the user may be more convenient |
 
 ## Open questions
 

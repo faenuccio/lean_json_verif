@@ -124,7 +124,7 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 * **Data that Lean core wrote.** Four defaults refuse what core accepts or writes:
   * `"a": null` for a field `a : Option Nat` that is `none`, which core writes: `null` is an error, and `none` is left out. The
     attribute `@[json_null_as_none]` on the type reads both `null` and absence as `none`, as core does.
-  * Unknown members, which core ignores, are errors, unless the type has `@[json_allow_unknown]`.
+  * Unknown members, which core ignores, are errors, unless the type has `@[json_skip_unknown]`.
   * A repeated name in an object, of which core keeps the last member, is an error, unless the options say
     `repeatedNames := .keepLast`.
   * An integer written otherwise than in plain digits (below) is refused, unless the options say `integers := .whole`.
@@ -145,7 +145,7 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 
 **What is written differently, with the same meaning:** the members of an object keep their order and are no longer sorted; a float has
 all its digits (`0.3333333333333333`, not `0.333333`); an integer is written in plain digits up to 5000 zeros at its end (the
-option `plainZeros`), and with an exponent beyond (`1e+5001`).
+option `maxZeros` of `WriteOptions`), and with an exponent beyond (`1e+5001`).
 
 **What is missing:**
 

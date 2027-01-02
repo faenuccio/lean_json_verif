@@ -109,7 +109,7 @@ inductive Shape where
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 ```
 
-`@[json_names]` gives fields and constructors other names in JSON, and `@[json_allow_unknown]` lets a type skip the members
+`@[json_names]` gives fields and constructors other names in JSON, and `@[json_skip_unknown]` lets a type skip the members
 whose names are of no field. Both are inherited, and both must stand before `deriving`; a late one is an error.
 One `json_names` has to give all names of a type: a second one is an error too. If two parents of a structure give a field
 different names, its own `json_names` has to name the field. A name that only one parent gives counts.
@@ -137,7 +137,7 @@ structure Item where
 #guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
   "line 1, column 23, at size: expected number, found null"
 
-@[json_null_as_none, json_allow_unknown]
+@[json_null_as_none, json_skip_unknown]
 structure Loose where
   size : Option Nat
   deriving FromJson, ToJson
@@ -146,13 +146,13 @@ structure Loose where
 #guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
 ```
 
-Both attributes may also be given to a type of another module, with `attribute [json_allow_unknown] T`, before its instances are
-derived. `@[json_allow_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
+Both attributes may also be given to a type of another module, with `attribute [json_skip_unknown] T`, before its instances are
+derived. `@[json_skip_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
 one object is an error by default, in every type; with `repeatedNames := .keepLast` the last one counts (see
 [the options](#options-and-untrusted-input)).
 
 ```lean
-@[json_allow_unknown]
+@[json_skip_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson
@@ -362,7 +362,7 @@ the tree. `writeBytes` gives bytes, `writeTo` writes to a stream.
 |---|---|---|
 | `layout` | `compact`: no whitespace | `indent w`: each element and member on a line of its own, `w` spaces further in |
 | `asciiOnly` | `false`: characters as they are | `true`: from U+0080 on as `\u` escapes |
-| `plainZeros` | 5000: an integer in plain digits with up to 5000 zeros at its end, else with an exponent | `none`: always in plain digits; `some z`: up to `z` zeros |
+| `maxZeros` | 5000, as `ReadOptions.maxZeros`: an integer in plain digits with up to 5000 zeros at its end, else with an exponent | `none`: always in plain digits; `some z`: up to `z` zeros |
 
 ### Options and untrusted input
 
@@ -491,9 +491,9 @@ a text.
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
 `write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more zeros
-at the end than the option `plainZeros` allows (by default 5000, the default `maxZeros` of the reader: `1.2e21` is
+at the end than the option `maxZeros` of `WriteOptions` allows (by default 5000, as `maxZeros` of `ReadOptions`: `1.2e21` is
 `1200000000000000000000`, `1e5001` is `1e+5001`) or its absolute value is below 10^-6 with more than six places (`1e-7`, `-1e-7`).
-With `plainZeros := none` an integer is always written in plain digits, with `some 0` never with zeros at the end (`1000` is
+With `maxZeros := none` in `WriteOptions` an integer is always written in plain digits, with `some 0` never with zeros at the end (`1000` is
 `1e+3`), and `some 20` is the rule of the earlier versions. So an integer written with the default is read back by the default
 reader, in plain digits, whenever it has at most 5000 zeros at its end. A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
 follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
@@ -654,7 +654,7 @@ What changes on the wire, and in your files:
 
 * `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here they are written as numbers, which core does
   not read; numbers and strings are both read.
-* Unknown members: Lean core ignores them; here they are errors, unless the type has `@[json_allow_unknown]`.
+* Unknown members: Lean core ignores them; here they are errors, unless the type has `@[json_skip_unknown]`.
 * Repeated names: Lean core keeps the last member of a name; here a repeated name is an error, unless the options say
   `repeatedNames := .keepLast`.
 * A field or named argument of a type `Option`: Lean core writes `none` as `null`, except in a field with a question mark at
@@ -719,7 +719,7 @@ and derived types with alternatives that are not recursive; a constructor with s
 index. An object whose members, unknown ones aside, are not in the order in which the fields are read, or have
 names with escapes, is read by way of the index; that order is the one of the declaration, except that a field whose default depends
 on later fields comes after them. Under `repeatedNames := .reject`, the default, an unknown member in a type with
-`@[json_allow_unknown]` sends the object by way of the index too, since a member that is skipped could repeat a name; this
+`@[json_skip_unknown]` sends the object by way of the index too, since a member that is skipped could repeat a name; this
 reader shows, where it gives a value, that no object in the text has a repeated name.
 An instance made from one of these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp`
 too, since the reader of `inst` agrees with the old `read` only; without it Lean refuses the instance.
@@ -791,7 +791,7 @@ fun o c x =>
 #print Server.Right
 ```
 
-`o.Only c names` says that `c` is an object with no member of another name; a type with `@[json_allow_unknown]` leaves it
+`o.Only c names` says that `c` is an object with no member of another name; a type with `@[json_skip_unknown]` leaves it
 out. The third argument of `MeansField` is the value for an absent member. If the type stands in a `module`, derive in a section with
 `@[expose]`; otherwise other modules see the name `Server.Right`, but not what it says.
 
@@ -858,7 +858,7 @@ and the change shows in the diff of the pull request.
 
 | | |
 |---|---|
-| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_allow_unknown]`, `@[json_null_as_none]` |
+| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_skip_unknown]`, `@[json_null_as_none]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
@@ -1020,9 +1020,9 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
 * Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is refused, or
-  ignored with `@[json_allow_unknown]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+  ignored with `@[json_skip_unknown]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
-  conjunction of `MeansField` over its fields and, without `@[json_allow_unknown]`, that there are no other members
+  conjunction of `MeansField` over its fields and, without `@[json_skip_unknown]`, that there are no other members
   (`ReadOptions.Only`). A field of a type `Option α` is read as `Internal.OptionField α`, which is `none` for an absent
   member and reads the type `α` for a member that is there; with `@[json_null_as_none]` it is read as `Option α`; for an inductive type there is one case for each constructor. The proofs are made anew for each
   type, so deriving can fail, but it cannot prove something false. `JsonLibVerif/ExampleReader.lean` shows what is

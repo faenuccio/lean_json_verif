@@ -358,9 +358,9 @@ of its own, after `w` spaces for each level of depth, the closing bracket of an 
 of its own, at the depth of the opening one, and one space follows each colon. With `indent 0` the line breaks stay,
 without spaces. An empty array or object is `[]` or `{}`. Strings and names are written by `stringText`, with
 `asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`: in plain digits with at most
-`plainZeros` zeros at their end, else with an exponent. -/
+`maxZeros` zeros at their end, else with an exponent. -/
 theorem JsonLib.Guarantee.write_layout (j : Json) (o : WriteOptions) :
-    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 := sorry
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.maxZeros 0 := sorry
 
 /-- `==` says that two trees mean the same value. The order of members does not count. -/
 theorem JsonLib.Guarantee.equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := sorry
@@ -486,7 +486,7 @@ theorem JsonLib.Guarantee.typed_write {α : Type} [ToJson α] (x : α) :
 /-- What was written is read back as the same datum, if `Ok` holds for it, with all options that set no limit on the
 text. (`Ok` takes into account the zeros that the options allow, `zerosAllowed`: with `integers := .whole` those of `maxZeros`,
 which limit the conversion to `Int` and `Nat`.) `hw`: the options read integers as `.whole`, or each number of the tree has at
-most 5000 zeros at its end, so that the writer puts its integers in plain digits (`WriteOptions.plainZeros`). -/
+most 5000 zeros at its end, so that the writer puts its integers in plain digits (`WriteOptions.maxZeros`). -/
 theorem JsonLib.Guarantee.typed_back
     {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
     (hx : Ok r.zerosAllowed x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size)

@@ -114,7 +114,7 @@ instance : ∀ z e, Decidable (ZerosFit z e)
   | some z, e => inferInstanceAs (Decidable (e ≤ z))
 
 /-- An integer of the digits of `c` followed by `e` zeros is written in plain digits: as ECMAScript does (`js`), with at most 21
-digits, otherwise with at most `zeros` zeros at its end (the option `plainZeros`). -/
+digits, otherwise with at most `zeros` zeros at its end (the option `maxZeros`). -/
 @[expose] def PlainFits (js : Bool) (zeros : Option Nat) (c : Nat) (e : Int) : Prop :=
   if js then e ≤ 20 ∧ (Nat.toDigits 10 c).length + e.toNat ≤ 21 else ZerosFit zeros e.toNat
 
@@ -122,7 +122,7 @@ instance (js : Bool) (zeros : Option Nat) (c : Nat) (e : Int) : Decidable (Plain
   inferInstanceAs (Decidable (if js then _ else _))
 
 /-- The text of a number. It depends on the number only, on whether it is written as by ECMAScript, and otherwise on the most
-zeros that it may have at its end in plain digits (`WriteOptions.plainZeros`). -/
+zeros that it may have at its end in plain digits (`WriteOptions.maxZeros`). -/
 @[expose] def numberText (n : JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) : List Char :=
   signText n.neg ++
     if 0 ≤ n.exp then

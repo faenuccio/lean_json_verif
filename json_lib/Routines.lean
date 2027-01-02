@@ -806,7 +806,7 @@ def runRef (ascii isObject : Bool) (names : Array String) (values : Array Json) 
 def num (neg : Bool) (c : Nat) (e : Int) : Json := .num (JsonNumber.make neg c e)
 
 /-- Numbers of every shape the routine distinguishes: integers at every power of ten and around 2^63 and 2^64, beyond 64 bits,
-zeros at the end up to 21 (exponent above 20) and around 5000 (the default `plainZeros`), points at every place, tiny numbers, exponents that are not scalars. -/
+zeros at the end up to 21 (exponent above 20) and around 5000 (the default of `WriteOptions.maxZeros`), points at every place, tiny numbers, exponents that are not scalars. -/
 def runNumbers : Array Json := Id.run do
   let mut a : Array Json := #[num false 0 0, num true 0 0]
   for k in [0:21] do
@@ -872,10 +872,10 @@ def checkTree (t : Tally) (j : Json) : IO Tally := do
     t ← t.check "write, runs" (same (j.write { asciiOnly := ascii }) ref) fun _ => s!"{ascii} {ref}"
   let ref := Id.run (writeValue pure (Layout.space .compact) false j "é€")
   t ← t.check "appendTo, runs" (same (j.appendTo "é€") ref) fun _ => ref
-  -- other settings of `plainZeros` take the writer without runs
+  -- other settings of `maxZeros` take the writer without runs
   for z in [some 0, some 20, some 400] do
     let ref := Id.run (writeValue pure { Layout.space .compact with zeros := z } false j "")
-    t ← t.check "write, plainZeros" (same (j.write { plainZeros := z }) ref) fun _ => s!"{z} {ref}"
+    t ← t.check "write, maxZeros" (same (j.write { maxZeros := z }) ref) fun _ => s!"{z} {ref}"
   return t
 
 /-- The routines for runs of scalars and the writer that uses them. -/

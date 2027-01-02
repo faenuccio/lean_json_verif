@@ -10,7 +10,7 @@ inductive Level where
   deriving FromJson, ToJson
 
 /-- A misspelt `"prot"` inside `database` is an error, not a default taken in silence: each derived type refuses members whose
-names are of none of its fields, unless it has `@[json_allow_unknown]`. -/
+names are of none of its fields, unless it has `@[json_skip_unknown]`. -/
 structure Database where
   host : String
   port : Nat := 5432

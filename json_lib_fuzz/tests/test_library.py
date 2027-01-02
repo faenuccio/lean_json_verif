@@ -132,7 +132,7 @@ SMALL = replace(PLAIN, structure=replace(Structure(), deep_wrap=Chance(0)))
 @st.composite
 def edge_numbers(draw) -> str:
     """Numbers near the limits of the two layouts, 10^21 and 10^-6, and with a few more or less zeros than `max_zeros` and
-    `plainZeros` (both 5000)."""
+    `maxZeros` (both 5000)."""
     whole = draw(st.one_of(st.sampled_from(["0", "1", "10", "12", "100"]), st.sampled_from([19, 20, 21, 22]).map(lambda k: "1" + "0" * k),
                            st.integers(10**19, 10**23).map(str)))
     part = draw(st.sampled_from(["", "", "", ".0", ".5", ".000001", ".0000001", ".00000012"]))

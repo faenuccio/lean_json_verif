@@ -15,7 +15,7 @@
 `@[json_names kind => "type" size => "n"]` on the type gives the fields `kind` and `size` other names in JSON, and
 likewise constructors (`c => "…"`) and their named arguments (`c.x => "…"`); Lean allows no attributes on fields. Fields
 keep the name when they are inherited. A member with an unknown name is an error, unless the type has
-`@[json_allow_unknown]`, which skips such members, also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
+`@[json_skip_unknown]`, which skips such members, also in structures that inherit from it. Both attributes have to stand before the type is derived for, and `json_names` only
 once for each type, with all names; a structure that inherits can have its own, for its new fields and for inherited ones. It must
 give the name of a field to which its parents give different names.
 
@@ -103,19 +103,19 @@ def registerTypeTag (name extName : Name) (descr : String) : IO (SimplePersisten
   return ext
 
 /-- Members with unknown names are skipped; without it they are errors. It may stand on a type of another module, with
-`attribute [json_allow_unknown] T`, before the instances of `T` are derived. -/
-initialize jsonAllowUnknownExt : SimplePersistentEnvExtension Name NameSet ←
-  registerTypeTag `json_allow_unknown `JsonLib.Deriving.jsonAllowUnknownExt "members with unknown names are skipped when this type is read from JSON"
+`attribute [json_skip_unknown] T`, before the instances of `T` are derived. -/
+initialize jsonSkipUnknownExt : SimplePersistentEnvExtension Name NameSet ←
+  registerTypeTag `json_skip_unknown `JsonLib.Deriving.jsonSkipUnknownExt "members with unknown names are skipped when this type is read from JSON"
 
-/-- Whether a member with an unknown name is an error: unless the type has `json_allow_unknown`, or inherits it from a
+/-- Whether a member with an unknown name is an error: unless the type has `json_skip_unknown`, or inherits it from a
 structure. -/
 def isStrict (T : Name) : MetaM Bool := do
-  let tagged := jsonAllowUnknownExt.getState (← getEnv)
+  let tagged := jsonSkipUnknownExt.getState (← getEnv)
   return !(← withParents T).any tagged.contains
 
 /-- `null` is `none` for a field of a type `Option α`, as an absent member is, and a derived writer writes `none` as `null`, as Lean
 core does: except for a field with a question mark at the end of its name, which is left out. It may stand on a type of another
-module, as `json_allow_unknown` may. -/
+module, as `json_skip_unknown` may. -/
 initialize jsonNullAsNoneExt : SimplePersistentEnvExtension Name NameSet ←
   registerTypeTag `json_null_as_none `JsonLib.Deriving.jsonNullAsNoneExt
     "`null` and an absent member are both `none` for a field of a type `Option α`, and `none` is written as in Lean core"
@@ -571,7 +571,7 @@ def mkPlanOf (fn : Name) (cut : Bool) (result : Expr) (c : Name) : MetaM Plan :=
 
 namespace Plan
 
-/-- Whether unknown members are skipped: if the type has `json_allow_unknown`. -/
+/-- Whether unknown members are skipped: if the type has `json_skip_unknown`. -/
 def skip (p : Plan) : Expr := toExpr !p.strict
 
 /-- The part of the reader from the index that begins at the field `i`. -/

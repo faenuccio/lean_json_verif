@@ -1,10 +1,10 @@
 /-
 # Integers that are written in plain digits
 
-`Json.ZerosWithin z j`: each number of the tree `j` has at most `z` zeros at its end, the option `plainZeros` of the writer.
+`Json.ZerosWithin z j`: each number of the tree `j` has at most `z` zeros at its end, the option `maxZeros` of the writer.
 `Json.numerals_text`: the numbers of the text of a tree, as `numerals` finds them, are the texts of its numbers
 (`numberText`), in the layout and with the rule for numbers of the writer. `Json.written_plain`: so in a text that `write`
-gives, a number whose value is an integer is written in plain digits if the tree has at most `plainZeros` zeros in each number.
+gives, a number whose value is an integer is written in plain digits if the tree has at most `maxZeros` zeros in each number.
 -/
 module
 
@@ -32,7 +32,7 @@ mutual
 end
 
 /-- **Each number of the tree has at most `z` zeros at its end**, with `some z`; with `none` nothing is asked. A number is kept
-with no zero at the end of its coefficient, so this says that its exponent is at most `z`, as it is for the option `plainZeros`
+with no zero at the end of its coefficient, so this says that its exponent is at most `z`, as it is for the option `maxZeros`
 of `WriteOptions`. -/
 @[expose] def Json.ZerosWithin (z : Option Nat) (j : Json) : Prop := j.AllNumbers fun n => ZerosFit z n.exp.toNat
 
@@ -248,11 +248,11 @@ theorem Internal.WriteOptions.space_js (o : WriteOptions) : (Internal.WriteOptio
   show (Layout.space o.layout).js = false
   cases o.layout <;> rfl
 
-/-- **The integers of a written text are in plain digits**, if each number of the tree has at most `plainZeros` zeros at its end
+/-- **The integers of a written text are in plain digits**, if each number of the tree has at most `maxZeros` zeros at its end
 (`Json.ZerosWithin`), the option of the writer: then the document that is read from the text meets `Doc.PlainIntegers`, whatever
 the options of the reader. With integers read as `.whole` nothing is asked. -/
 theorem Json.written_plainIntegers (j : Json) {o : WriteOptions} {r : ReadOptions} {d : Doc}
-    (hd : Doc.parseBytes (j.write o).toUTF8 r = .ok d) (hz : r.integers = .whole ∨ j.ZerosWithin o.plainZeros) :
+    (hd : Doc.parseBytes (j.write o).toUTF8 r = .ok d) (hz : r.integers = .whole ∨ j.ZerosWithin o.maxZeros) :
     d.PlainIntegers := by
   obtain ⟨ho, hb, -, -⟩ := Doc.parse_says hd
   rcases hz with hw | hz
@@ -277,7 +277,7 @@ theorem Json.written_plainIntegers (j : Json) {o : WriteOptions} {r : ReadOption
 
 /-- The same for a text given as a string. -/
 theorem Json.written_plainIntegers' (j : Json) {o : WriteOptions} {r : ReadOptions} {d : Doc}
-    (hd : Doc.parse (j.write o) r = .ok d) (hz : r.integers = .whole ∨ j.ZerosWithin o.plainZeros) : d.PlainIntegers :=
+    (hd : Doc.parse (j.write o) r = .ok d) (hz : r.integers = .whole ∨ j.ZerosWithin o.maxZeros) : d.PlainIntegers :=
   j.written_plainIntegers hd hz
 
 end JsonLib

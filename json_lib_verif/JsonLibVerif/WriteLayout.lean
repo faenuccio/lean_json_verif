@@ -30,7 +30,7 @@ depth. -/
 
 mutual
 /-- **The text of a tree at depth `d`** in the layout `l`; with `ascii` the characters from U+0080 on are written as `\u`
-escapes, and numbers in plain digits with at most `zeros` zeros at their end (`numberText`, the option `plainZeros`). The tree that is written is at depth 0, and the elements and members of an array or object at depth `d` are at
+escapes, and numbers in plain digits with at most `zeros` zeros at their end (`numberText`, the option `maxZeros`). The tree that is written is at depth 0, and the elements and members of an array or object at depth `d` are at
 depth `d + 1`. Strings and names are written by `stringText`, numbers by `numberText`. -/
 @[expose] def Json.layoutText (l : Layout) (ascii : Bool) (zeros : Option Nat) (d : Nat) : Json → List Char
   | .null => ['n', 'u', 'l', 'l']
@@ -138,7 +138,7 @@ end
 
 /-- **What `write` gives is the text of the model**, for every tree and all options. -/
 theorem Json.write_layout (j : Json) (o : WriteOptions) :
-    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 := by
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.maxZeros 0 := by
   rw [write_toList, ← Json.text_layout]; rfl
 
 end JsonLib

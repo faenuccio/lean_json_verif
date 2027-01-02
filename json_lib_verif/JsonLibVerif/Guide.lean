@@ -52,7 +52,7 @@ structure Item where
 #guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
   "line 1, column 23, at size: expected number, found null"
 
-@[json_null_as_none, json_allow_unknown]
+@[json_null_as_none, json_skip_unknown]
 structure Loose where
   size : Option Nat
   deriving FromJson, ToJson
@@ -60,7 +60,7 @@ structure Loose where
 #guard fromString? Loose "{\"size\": null, \"other\": 1}" matches .ok { size := none }
 #guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
 
-@[json_allow_unknown]
+@[json_skip_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson

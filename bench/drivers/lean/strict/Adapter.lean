@@ -4,7 +4,7 @@ import Measured
 /-! # The library with strict defaults (repeated names refused, unknown members refused, `null` no `none`), in two modes
 
 Measured as the earlier steps were: the texts are read with `repeatedNames := .keepLast` (`measured`), and the types of the
-benchmark skip unknown members and read `null` as `none` (`@[json_allow_unknown, json_null_as_none]`), as the library did by default
+benchmark skip unknown members and read `null` as `none` (`@[json_skip_unknown, json_null_as_none]`), as the library did by default
 before. The option `names=reject` measures the default of the library, which refuses repeated names.
 
 * `tree`: `Json.parseBytes`, and writing of trees;
@@ -19,8 +19,8 @@ open JsonLib
 @[inline] def Use.number (u : Use) (n : JsonNumber) : Use :=
   { u with values := u.values + 1, numbers := u.numbers + n.coeff.toUInt64 + n.exp.natAbs.toUInt64 }
 
-attribute [json_allow_unknown, json_null_as_none] Record Geometry Properties Feature Canada
-attribute [json_allow_unknown, json_null_as_none] Address Customer Item Order Product Action Event
+attribute [json_skip_unknown, json_null_as_none] Record Geometry Properties Feature Canada
+attribute [json_skip_unknown, json_null_as_none] Address Customer Item Order Product Action Event
 
 /-- The options of the measurements: those of the earlier steps, where the last of repeated names counted. -/
 def measured : ReadOptions := { repeatedNames := .keepLast }

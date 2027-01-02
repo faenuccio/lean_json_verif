@@ -389,7 +389,7 @@ theorem writeTo_pieces (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
 theorem write_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
   Json.write_ascii j ho
 
-theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly o.plainZeros 0 :=
+theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly o.maxZeros 0 :=
   Json.write_layout j o
 
 theorem equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := Json.beq_iff

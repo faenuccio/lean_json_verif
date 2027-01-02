@@ -741,7 +741,7 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t isObject, b_le
         case JSON_NUMBER: {
             lean_object * c = lean_ctor_get(v, 0), * e = lean_ctor_get(v, 1);
             uint8_t neg = lean_ctor_get_uint8(v, JSON_NEG_OFFSET);
-            /* `put_number` takes an exponent of at most 20 from `e >= 0`; the default `plainZeros` (5000) writes up to 5000 zeros
+            /* `put_number` takes an exponent of at most 20 from `e >= 0`; the default of `WriteOptions.maxZeros` (5000) writes up to 5000 zeros
                in plain digits, which `pushParts` does */
             if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e) && lean_scalar_to_int64(e) <= 20)) {
                 p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e));

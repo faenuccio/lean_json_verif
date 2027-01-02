@@ -901,7 +901,7 @@ def pushScientific (out : String) (c : Nat) (x : Int) : String :=
 def isTiny (c f : Nat) : Bool :=
   6 < f && if f ≤ 256 then c < pow10 (f - 6) else log2 c < f - 6 || c < 10 ^ (f - 6)
 
-/-- Whether `e` zeros at the end are written out (the option `plainZeros`): always with `none`, with `some z` up to `z`. -/
+/-- Whether `e` zeros at the end are written out (the option `maxZeros`): always with `none`, with `some z` up to `z`. -/
 @[inline] def zerosFit : Option Nat → Nat → Bool
   | none, _ => true
   | some z, e => e ≤ z
@@ -953,7 +953,7 @@ def pushPartsFast (out : String) (neg : Bool) (coeff : @& Nat) (exp : @& Int) (j
     rw [hf]; rfl
 
 /-- A number, in a form that depends on the number only: with all its digits, unless this takes more than `zeros` zeros at
-the end (the option `plainZeros`, by default 5000) or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with
+the end (the option `maxZeros`, by default 5000) or it is less than `10^(-6)`. If `js`, then as ECMAScript writes it: with
 an exponent if there are more than 20 zeros at the end or more than 21 digits before the point. -/
 @[inline] def pushNumber (out : String) (n : @& JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) : String :=
   pushParts out n.neg n.coeff n.exp js zeros
@@ -1098,7 +1098,7 @@ structure Space where
   colon : String
   /-- Numbers are written as by ECMAScript (`pushNumber`). -/
   js : Bool := false
-  /-- The most zeros at the end of a number in plain digits, unless `js` (the option `plainZeros`). -/
+  /-- The most zeros at the end of a number in plain digits, unless `js` (the option `maxZeros`). -/
   zeros : Option Nat := some 5000
 
 /-- The arrays and objects around the innermost one, and how many of their elements are written. -/
