@@ -310,7 +310,7 @@ structure ByTerm' extends BaseByTactic where
 #guard (fromString? ByTerm "{}").toOption.map (·.a) = some 4 && (fromString? ByTerm' "{}").toOption.map (·.a) = some 5
 
 /-! A second `json_names` would replace the first, so it is refused, wherever it stands. One on a structure that inherits adds to
-those of its parents. A second `json_strict` changes nothing. -/
+those of its parents. A second `json_skip_unknown` changes nothing. -/
 
 /--
 error: `json_names` stands twice on `JsonLib.ExamplePlain.NamesTwice`. One has to give all names: `json_names a => "x" b => "y"`
@@ -336,12 +336,12 @@ deriving instance ToJson for NamesTwice'
 @[json_names a => "x"] structure NamesOnce where
   a : Nat
 
-@[json_strict, json_strict, json_names b => "y"] structure NamesMore extends NamesOnce where
+@[json_skip_unknown, json_skip_unknown, json_names b => "y"] structure NamesMore extends NamesOnce where
   b : Nat
   deriving FromJson, ToJson
 
 #guard toJsonString ({ a := 1, b := 2 } : NamesMore) = "{\"x\":1,\"y\":2}"
-#guard (fromString? NamesMore "{\"x\":1,\"y\":2}").isOk && !(fromString? NamesMore "{\"x\":1,\"y\":2,\"a\":1}").isOk
+#guard (fromString? NamesMore "{\"x\":1,\"y\":2}").isOk && (fromString? NamesMore "{\"x\":1,\"y\":2,\"a\":1}").isOk
 
 /-! Two parents may give a field the same name, but not different ones, unless the structure itself names the field. -/
 
@@ -381,6 +381,7 @@ structure Below extends Chosen where
 
 #guard toJsonString ({ a := 1 } : Both) = "{\"x\":1}" && toJsonString ({ a := 1 } : Chosen) = "{\"y\":1}"
 #guard toJsonString ({ a := 1, b := 2 } : Below) = "{\"y\":1,\"b\":2}" && (fromString? Below "{\"y\":1,\"b\":2}").isOk
+#guard !(fromString? Below "{\"y\":1,\"b\":2,\"a\":1}").isOk
 
 /-! An attribute that comes after a reader or writer is refused. -/
 
@@ -398,10 +399,16 @@ error: `json_names` on `JsonLib.ExamplePlain.Later` comes too late: there is an 
 attribute [json_names b => "c"] Later
 
 /--
-error: `json_strict` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+error: `json_skip_unknown` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
 -/
 #guard_msgs in
-attribute [json_strict] Late
+attribute [json_skip_unknown] Late
+
+/--
+error: `json_null_as_none` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
+-/
+#guard_msgs in
+attribute [json_null_as_none] Late
 
 /--
 error: `json_names` on `JsonLib.ExamplePlain.Late` comes too late: there is an instance of `JsonLib.ToJson` for `JsonLib.ExamplePlain.Later` already, which does not know of it. The attribute has to stand before `deriving`
@@ -415,17 +422,17 @@ inductive LateFor (α : Type) where
 instance {α : Type} [FromJson α] : FromJson (LateFor α) := ⟨fun n => (FromJson.read n).map .a, none⟩
 
 /--
-error: `json_strict` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
+error: `json_skip_unknown` on `JsonLib.ExamplePlain.LateFor` comes too late: there is an instance of `JsonLib.FromJson` for `JsonLib.ExamplePlain.LateFor` already, which does not know of it. The attribute has to stand before `deriving`
 -/
 #guard_msgs in
-attribute [json_strict] LateFor
+attribute [json_skip_unknown] LateFor
 
 structure InTime where
   a : Nat
-attribute [json_strict, json_names a => "c"] InTime
+attribute [json_skip_unknown, json_names a => "c"] InTime
 deriving instance FromJson, ToJson for InTime
 
-#guard toJsonString (InTime.mk 1) = "{\"c\":1}" && (fromString? InTime "{\"c\":1}").isOk && !(fromString? InTime "{\"c\":1,\"a\":1}").isOk
+#guard toJsonString (InTime.mk 1) = "{\"c\":1}" && (fromString? InTime "{\"c\":1}").isOk && (fromString? InTime "{\"c\":1,\"a\":1}").isOk
 
 structure Base where
   a : Nat := 0
@@ -500,7 +507,13 @@ forgetting deriving instance FromJsonSpec for Around
 
 /-! ## What may not come back -/
 
+/-- A field of the type `Option (Option Nat)` comes back: absence is `none`, and `null` is `some none`. -/
 structure Twofold where
+  x : Option (Option Nat)
+  deriving ToJson, FromJson, LawfulJson
+
+/-- With `json_null_as_none` it does not. -/
+@[json_null_as_none] structure Twofold' where
   x : Option (Option Nat)
   deriving ToJson, FromJson
 
@@ -511,7 +524,7 @@ error: cannot derive: the data of the field `x` may not come back if they are wr
   Option Nat
 -/
 #guard_msgs in
-forgetting deriving instance LawfulJson for Twofold
+forgetting deriving instance LawfulJson for Twofold'
 
 structure Table (α : Type) where
   rows : Array (Std.TreeMap String α)
@@ -550,10 +563,12 @@ forgetting deriving instance LawfulJson for OnlyRead
 
 /-! ## The form of Lean's core library
 
-For types with the instances of both libraries: what each writes is the same JSON value, and each reads what the other writes. The
-exceptions are below. No text of core's is read here as another datum without an error, except for the first of them. -/
+For types with the instances of both libraries and `@[json_null_as_none]`: what each writes is the same JSON value, and each reads
+what the other writes. The exceptions are below. No text of core's is read here as another datum without an error, except for the
+first of them. Without `@[json_null_as_none]` a field or named argument of a type `Option` is left out for `none`, which core reads
+as `none` in a field but not in an argument, and `null` is an error here, which core writes for `none`. -/
 
-structure Plain where
+@[json_null_as_none] structure Plain where
   n : Nat
   i : Int
   s : String
@@ -564,7 +579,7 @@ structure Plain where
   a : Array (Option Bool)
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-structure WithDefaults where
+@[json_null_as_none] structure WithDefaults where
   a? : Option Nat
   b : Option Nat := some 3
   c : Nat := 80
@@ -572,25 +587,25 @@ structure WithDefaults where
   e : Option Nat := none
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-structure Extended extends WithDefaults where
+@[json_null_as_none] structure Extended extends WithDefaults where
   z : Plain
   f?? : Option Nat
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-structure Box (α : Type) where
+@[json_null_as_none] structure Box (α : Type) where
   v : α
   w? : Option α
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-structure Bare where
+@[json_null_as_none] structure Bare where
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-inductive Tree (α : Type) where
+@[json_null_as_none] inductive Tree (α : Type) where
   | leaf
   | node (left : Tree α) (value : α) (right : Tree α)
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
-inductive Shape where
+@[json_null_as_none] inductive Shape where
   | empty
   | empty?
   | circle (radius : Nat) (label : Option String)
@@ -614,7 +629,7 @@ variable {α : Type} [BEq α] [ToJson α] [FromJson α] [Lean.ToJson α] [Lean.F
 /-- Core's text of `x` has the value of `toJson x`. -/
 def sameValue (x : α) : Bool := (Json.parse (Lean.toJson x).compress).toOption == some (toJson x)
 /-- What is read here from core's text of `x`. -/
-def fromCore (x : α) : Except ReadError α := fromString? α (Lean.toJson x).compress
+def fromCore (x : α) (o : ReadOptions := {}) : Except ReadError α := fromString? α (Lean.toJson x).compress o
 def toCore (x : α) : Except String α := Lean.Json.parse (toJsonString x) >>= Lean.fromJson?
 
 def asCore (x : α) : Bool := sameValue x && (fromCore x).toOption == some x && (toCore x).toOption == some x
@@ -639,7 +654,7 @@ def somes : WithDefaults := { a? := some 1, b := some 2, c := 1, d? := some 3, e
 /-! The exceptions. -/
 
 /-- A field `a? : Option α` with a default other than `none`: core leaves it out for `none`, and here an absent field takes the default. -/
-structure Deviating where
+@[json_null_as_none] structure Deviating where
   a? : Option Nat := some 7
   deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
 
@@ -648,14 +663,27 @@ structure Deviating where
 #guard fromCore ({ a? := none } : Deviating) matches .ok { a? := some 7 }
 #guard toJsonString ({ a? := none } : Deviating) = "{\"a\":null}" && toCore ({ a? := none } : Deviating) matches .ok { a? := none }
 
--- `UInt64` and `USize` are strings in core: they are read here, and core does not read the numbers written here
+-- `UInt64` and `USize` are strings in core: they are read here with `digitStrings := true` (not by default), and core does not
+-- read the numbers written here
 #guard (Lean.toJson (18446744073709551615 : UInt64)).compress = "\"18446744073709551615\""
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x).toOption == some x && toCore x matches .error _
-#guard [0, 5, 4294967295, USize.ofNat (USize.size - 1)].all fun x : USize => (fromCore x).toOption == some x && toCore x matches .error _
+#guard [0, 5, 9007199254740993, 18446744073709551615].all fun x : UInt64 => (fromCore x { digitStrings := true }).toOption == some x && (fromCore x).toOption == none &&
+  toCore x matches .error _
+#guard [0, 5, 4294967295, USize.ofNat (USize.size - 1)].all fun x : USize =>
+  (fromCore x { digitStrings := true }).toOption == some x && (fromCore x).toOption == none && toCore x matches .error _
 
 -- core writes a float with six decimals, so some are lost there
 #guard (Lean.toJson (1 / 3 : Float)).compress = "0.333333" && asCore (2.5 : Float) && (toCore (1 / 3 : Float)).toOption == some (1 / 3)
+
+-- without `@[json_null_as_none]`: core writes `null` for `none` in a field without a question mark, which is an error here
+structure Strict where
+  o : Option Nat
+  p? : Option Nat
+  deriving BEq, ToJson, FromJson, Lean.ToJson, Lean.FromJson
+
+#guard (Lean.toJson ({ o := none, p? := none } : Strict)).compress = "{\"o\":null}" && toJsonString ({ o := none, p? := none } : Strict) = "{}"
+#guard fromCore ({ o := none, p? := none } : Strict) matches .error _ && toCore ({ o := none, p? := none } : Strict) matches .ok { o := none, p? := none }
+#guard asCore ({ o := some 1, p? := some 2 } : Strict)
 
 -- lost in both: `some none` is `null`
 #guard (Lean.toJson (some none : Option (Option Nat))).compress = "null" && toJsonString (some none : Option (Option Nat)) = "null"

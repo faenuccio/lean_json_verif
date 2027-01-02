@@ -41,7 +41,7 @@ inductive Shape where
 
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 
-@[json_strict, json_names kind => "type"]
+@[json_names kind => "type"]
 structure Item where
   kind : String
   size? : Option Nat
@@ -49,41 +49,43 @@ structure Item where
 
 #guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+#guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
+  "line 1, column 23, at size: expected number, found null"
 
+@[json_null_as_none, json_skip_unknown]
+structure Loose where
+  size : Option Nat
+  deriving FromJson, ToJson
+
+#guard fromString? Loose "{\"size\": null, \"other\": 1}" matches .ok { size := none }
+#guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
+
+@[json_skip_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson
 
-@[json_strict]
 structure Parent where
   child : Child
   deriving FromJson
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
-#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
-#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
-  "line 1, column 23: repeated name \"port\""
-
-@[json_strict]
-structure StrictChild where
-  port : Nat := 0
-  deriving FromJson
-
-@[json_strict]
-structure StrictParent where
-  child : StrictChild
-  deriving FromJson
-
-#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
+#guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
+#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}") = "line 1, column 23: repeated name \"port\""
+#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .keepLast } matches
+  .ok { child := { port := 2 } }
 
 #guard (fromString? (Std.TreeMap String Nat) "{\"b\": 1, \"a\": 2}").toOption.map (·.toList) = some [("a", 2), ("b", 1)]
 #guard message (fromString? (Std.TreeMap String (Array Nat)) "{\"a.b\": [true]}") =
   "line 1, column 10, at \"a.b\"[0]: expected number, found Boolean"
 
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
+-- the string of the digits, as core writes it, only with `digitStrings := true`
+#guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { digitStrings := true }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { digitStrings := true }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 
 /-! ## A document -/
@@ -111,14 +113,15 @@ where
     return s
 
 #guard onDoc "[1, 2, -5]" total matches .ok (-2)
-#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: not a value of type Int"
+#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: expected an integer of type Int in plain digits (option integers)"
+#guard message (onDoc "[1, 2.5]" total { integers := .whole }) = "line 1, column 5, at [1]: not a value of type Int"
 
 /-- The names of the members whose value is an object. -/
 def sections (d : Doc) : Except String (Array String) := do
   let ms ← d.root.members?.mapError (toString ·.locate)
   return ms.filterMap fun (name, n) => if n.kind == .object then some name else none
 
-#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
+#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}}" sections matches .ok #["b", "c"]
 
 /-- The port of the server, if there is one. -/
 def serverPort (d : Doc) : Except String (Option Nat) := (d.root.decodeAt? Nat #["server", "port"]).mapError toString
@@ -159,7 +162,7 @@ def canonicalize (input : ByteArray) : Except String String :=
 
 #guard canonicalize "{\"b\": [1, 2.50], \"\\u0061\": \"x\"}".toUTF8 matches .ok "{\"a\":\"x\",\"b\":[1,2.5]}"
 #guard canonicalize "{\"a\": true, \"\\u0061\": false}".toUTF8 matches .error _
-#guard (Json.parse "{\"a\": true, \"\\u0061\": false}").toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":false}")
+#guard (Json.parse "{\"a\": true, \"\\u0061\": false}" { repeatedNames := .keepLast }).toOption.map (·.writeCanonical.toOption) = some (some "{\"a\":false}")
 
 #guard (json% {a: {b: 1}}).modify #[.name "a", .name "b"] (fun _ => 2) == some (json% {a: {b: 2}})
 #guard (json% {a: 1}).modify #[.name "b"] (fun _ => 2) == none
@@ -172,9 +175,9 @@ def canonicalize (input : ByteArray) : Except String String :=
 /-! ## Options and untrusted input -/
 
 def careful : ReadOptions where
-  repeatedNames := .reject
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+  integers := .whole
   maxZeros := some 100
 
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
@@ -185,7 +188,7 @@ def careful : ReadOptions where
 
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
   "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
-#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000 { integers := .whole }).toOption.map (·.size) = some 2
 
 /-! ## Streams -/
 
@@ -269,15 +272,18 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
-zeros at its end (`fromString?_toJsonString_default`). -/
-theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size. The
+condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers in plain digits. -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
 fun o c x =>
-  MeansField o c "host" absent x.host ∧ MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
+  o.Only c #["host", "port", "tags"] ∧
+    MeansField o c "host" absent x.host ∧
+      MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
 -/
 #guard_msgs in
 #print Server.Right
@@ -292,8 +298,9 @@ structure Pixel where
   deriving FromJson, ToJson, LawfulJson
 
 /-- A float comes back unless it is `-0.0`. -/
-theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
 example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
@@ -309,8 +316,9 @@ theorem shape_ok : ∀ x : Shape, Ok none x
     exact fun x _ => shape_ok x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
-theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 
 /-- info: 'Guide.shape_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms shape_back

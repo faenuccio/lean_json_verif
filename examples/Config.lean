@@ -9,17 +9,15 @@ inductive Level where
   | debug | info | warn | error
   deriving FromJson, ToJson
 
-/-- `@[json_strict]` does not pass to the types of fields: without it here, a misspelt `"prot"` inside `database` would be
-ignored and the port would take its default. -/
-@[json_strict]
+/-- A misspelt `"prot"` inside `database` is an error, not a default taken in silence: each derived type refuses members whose
+names are of none of its fields, unless it has `@[json_skip_unknown]`. -/
 structure Database where
   host : String
   port : Nat := 5432
   user : String
   deriving FromJson, ToJson
 
-/-- `@[json_strict]`: a misspelt name at the top is an error, not a default taken in silence. -/
-@[json_strict]
+/-- A misspelt name at the top is an error too. -/
 structure Config where
   name : String
   database : Database
@@ -29,10 +27,9 @@ structure Config where
   tags : Array String := #[]
   deriving FromJson, ToJson
 
-/-- A configuration is small; more is a mistake or an attack. A name given twice in one object is an error: by default
-the last one would count. -/
+/-- A configuration is small; more is a mistake or an attack. A name given twice in one object is an error, as by
+default. -/
 def options : ReadOptions where
-  repeatedNames := .reject
   limits := { maxBytes := some 65536, maxDepth := some 16 }
 
 /-- `over` on top of `base`: objects are merged member by member, anything else is replaced. -/

@@ -32,7 +32,7 @@ export ToJson (toJson)
 no tree is built, except for types whose instance has only `toJson`. -/
 def toJsonString {α : Type} [ToJson α] (a : α) (o : WriteOptions := {}) : String :=
   match o with
-  | { layout := .compact, asciiOnly := false } => ToJson.append a ""
+  | { layout := .compact, asciiOnly := false, maxZeros := some 5000 } => ToJson.append a ""
   | o => (toJson a).write o
 
 /-! ## Scalars -/

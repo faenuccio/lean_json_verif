@@ -271,7 +271,7 @@ theorem toLeanUpTo?_ok {n : JsonNumber} {z : Option Nat} {m : Lean.JsonNumber} :
   · exact limited_ok
 
 theorem toLeanUpTo?_error {n : JsonNumber} {z : Option Nat} {e : ConvertError} (h : n.toLeanUpTo? z = .error e) :
-    ∃ b, z = some b ∧ b < n.exp.toNat ∧ e = .tooManyZeros b := by
+    Internal.JsonNumber.zeroBound z < n.exp.toNat ∧ e = .tooManyZeros (Internal.JsonNumber.zeroBound z) := by
   unfold toLeanUpTo? at h
   split at h
   · cases h
@@ -290,9 +290,9 @@ theorem toLean_same (j : Json) : SameJson j j.toLean ∧ Proper j.toLean := by
 theorem toLeanUpTo?_same {j : Json} {z : Option Nat} {l : Lean.Json} (h : j.toLeanUpTo? z = .ok l) : SameJson j l ∧ Proper l :=
   leanParts_ok (fun _ _ h => by rw [(JsonNumber.toLeanUpTo?_ok.1 h).1]; exact JsonNumber.toLean_rat _) h
 
-/-- The only error is that a number needs more zeros than the limit. -/
+/-- The only error is that a number needs more zeros than the limit, or without one, more than `2^32 - 1`. -/
 theorem toLeanUpTo?_error {j : Json} {z : Option Nat} {e : ConvertError} (h : j.toLeanUpTo? z = .error e) :
-    ∃ b, z = some b ∧ e = .tooManyZeros b := by
+    e = .tooManyZeros (Internal.JsonNumber.zeroBound z) := by
   obtain ⟨j', h⟩ := convert_error h
   cases j' with
   | num n =>
@@ -300,7 +300,7 @@ theorem toLeanUpTo?_error {j : Json} {z : Option Nat} {e : ConvertError} (h : j.
     simp only [parts, Json.num, Part.scalar.injEq] at h
     split at h
     · cases h
-    · next h' => cases h; obtain ⟨b, h1, _, h2⟩ := JsonNumber.toLeanUpTo?_error h'; exact ⟨b, h1, h2⟩
+    · next h' => cases h; exact (JsonNumber.toLeanUpTo?_error h').2
   | _ => cases h
 
 /-- **`ofLean` keeps the value.** -/

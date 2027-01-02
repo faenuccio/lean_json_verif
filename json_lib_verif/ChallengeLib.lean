@@ -95,9 +95,16 @@ theorem JsonLib.Guarantee.json_limits_forced {o : ReadOptions} {L : JsonSpec.Lim
     (h' : Parser.Enforces { Json.declaration o with limits := L } (fun a => outcome (Json.parseBytes a o))) {T : List Char}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c := sorry
 
-/-- Without options `Doc.parseBytes` accepts exactly the JSON texts in UTF-8, if they are shorter than `USize.size`. -/
-theorem JsonLib.Guarantee.doc_accepts
-    (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size :=
+/-- Without options `Doc.parseBytes` accepts exactly the JSON texts in UTF-8 in which no name is repeated in an object, if
+they are shorter than `USize.size`. -/
+theorem JsonLib.Guarantee.doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔
+    (∃ c, JsonBytes a.data.toList c ∧ (c.treat? ⟨none, some .reject⟩).isSome) ∧ a.size < USize.size :=
+  sorry
+
+/-- With `repeatedNames := .keepAll` `Doc.parseBytes` accepts exactly the JSON texts in UTF-8, if they are shorter than
+`USize.size`. -/
+theorem JsonLib.Guarantee.doc_accepts_all (a : ByteArray) :
+    (∃ d, Doc.parseBytes a { repeatedNames := .keepAll } = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size :=
   sorry
 
 /-- The functions for a `String` do the same as those for its bytes. -/
@@ -132,24 +139,34 @@ theorem JsonLib.Guarantee.node_units {d : Doc} {n : d.Node} {c : Content} (h : n
 theorem JsonLib.Guarantee.node_number {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : JsonNumber} :
     n.num? = .ok x ↔ c = .number x.decimal := sorry
 
-/-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number. If the
-option `maxZeros` is set, such a number may have no more zeros at its end than it says. (For an integer these are the
+/-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number, if the number
+is written as the option `integers` asks. With `.plain`, the default, it must be written in plain digits, `-?(0|[1-9][0-9]*)` and
+not `-0` (`WrittenPlain`), and then it is read whatever its size. With `.whole`, every number that is an integer is read, if it
+has no more zeros at its end than the option `maxZeros` says, and in any case fewer than 2^32. (For an integer these are the
 `exponent` zeros after its other digits.) -/
 theorem JsonLib.Guarantee.node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
-    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
-      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧
-    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
-      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := sorry
+    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧ (d.options.integers = .whole →
+        (∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧ x.exponent.toNat < 2 ^ 32) ∧
+      (d.options.integers ≠ .whole → n.WrittenPlain)) ∧
+    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧ (d.options.integers = .whole →
+        (∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧ x.exponent.toNat < 2 ^ 32) ∧
+      (d.options.integers ≠ .whole → n.WrittenPlain) := sorry
 
-/-- With a limit, `maxZeros = some z`, a number that is an integer is given as exactly this integer by `int?` if it has at
-most `z` zeros at its end, and otherwise refused with the error `tooManyZeros z`; nothing else can happen to it. The same
-for `nat?` and a natural number. -/
-theorem JsonLib.Guarantee.node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Nat}
-    (hz : d.options.maxZeros = some z) {x : Decimal} (hc : c = .number x) :
+/-- With `integers := .whole` and a limit, `maxZeros = some z` below 2^32, a number that is an integer is given as exactly this
+integer by `int?` if it has at most `z` zeros at its end, and otherwise refused with the error `tooManyZeros z`; nothing else can
+happen to it. The same for `nat?` and a natural number. -/
+theorem JsonLib.Guarantee.node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hw : d.options.integers = .whole) {z : Nat}
+    (hz : d.options.maxZeros = some z) (hz' : z < 2 ^ 32) {x : Decimal} (hc : c = .number x) :
     ((∃ i : Int, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Int, n.int? = .ok i ∧ x.toRat = i) ∨
         (z < x.exponent.toNat ∧ n.int? = n.fail (.tooManyZeros z))) ∧
     ((∃ i : Nat, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Nat, n.nat? = .ok i ∧ x.toRat = i) ∨
         (z < x.exponent.toNat ∧ n.nat? = n.fail (.tooManyZeros z))) := sorry
+
+/-- With `integers := .plain`, the default, a number not written in plain digits is refused by `int?` and `nat?` with the error
+`notPlainInteger`, whatever its value. -/
+theorem JsonLib.Guarantee.node_integer_plain {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hw : d.options.integers ≠ .whole)
+    {x : Decimal} (hc : c = .number x) (hp : ¬ n.WrittenPlain) :
+    n.int? = n.fail (.notPlainInteger "Int") ∧ n.nat? = n.fail (.notPlainInteger "Nat") := sorry
 
 /-- `elems?` returns the elements of an array, all of them and in order. -/
 theorem JsonLib.Guarantee.node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
@@ -340,9 +357,10 @@ theorem JsonLib.Guarantee.write_ascii
 of its own, after `w` spaces for each level of depth, the closing bracket of an array or object with elements on a line
 of its own, at the depth of the opening one, and one space follows each colon. With `indent 0` the line breaks stay,
 without spaces. An empty array or object is `[]` or `{}`. Strings and names are written by `stringText`, with
-`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`. -/
+`asciiOnly` the characters from U+0080 on as `\u` escapes, and numbers by `numberText`: in plain digits with at most
+`maxZeros` zeros at their end, else with an exponent. -/
 theorem JsonLib.Guarantee.write_layout (j : Json) (o : WriteOptions) :
-    (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 := sorry
+    (j.write o).toList = j.layoutText o.layout o.asciiOnly o.maxZeros 0 := sorry
 
 /-- `==` says that two trees mean the same value. The order of members does not count. -/
 theorem JsonLib.Guarantee.equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := sorry
@@ -435,11 +453,14 @@ theorem JsonLib.Guarantee.typed_right
     {x : α} (h : fromBytes? α a o = .ok x) :
     ∃ T c, (Doc.declaration o).Says a T c ∧ Means o c x := sorry
 
-/-- And something is read whenever the text gives a document and there is a datum that is right for it. -/
+/-- And something is read whenever the text gives a document, its integers are written as the option `integers` asks, and there
+is a datum that is right for it. `Doc.PlainIntegers` is about every number of the document whose value is whole, not only those
+that the type reads as integers: unless the option is `.whole`, each must be in plain digits, so a document with `1.0` or `1e3`
+anywhere, even where a `Float` is read, does not meet it. -/
 theorem JsonLib.Guarantee.typed_exists
     {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
     {T : List Char} {c : Content} (hT : (Doc.declaration o).Says a T c) {d : Doc}
-    (hd : Doc.parseBytes a o = .ok d) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x := sorry
+    (hd : Doc.parseBytes a o = .ok d) (hp : d.PlainIntegers) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x := sorry
 
 /-- An error of the text is reported exactly if `Doc.parseBytes` reports it. -/
 theorem JsonLib.Guarantee.typed_parse_error {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {e : ParseError} :
@@ -463,10 +484,13 @@ theorem JsonLib.Guarantee.typed_write {α : Type} [ToJson α] (x : α) :
     toJsonString x = (toJson x).write ∧ StrictText (toJsonString x).toList (toJson x).value := sorry
 
 /-- What was written is read back as the same datum, if `Ok` holds for it, with all options that set no limit on the
-text. (`Ok` takes the option `maxZeros` into account, which limits the conversion to `Int` and `Nat`.) -/
+text. (`Ok` takes into account the zeros that the options allow, `zerosAllowed`: with `integers := .whole` those of `maxZeros`,
+which limit the conversion to `Int` and `Nat`.) `hw`: the options read integers as `.whole`, or each number of the tree has at
+most 5000 zeros at its end, so that the writer puts its integers in plain digits (`WriteOptions.maxZeros`). -/
 theorem JsonLib.Guarantee.typed_back
     {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
-    (hx : Ok r.maxZeros x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+    (hx : Ok r.zerosAllowed x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : r.integers = .whole ∨ (toJson x).ZerosWithin (some 5000)) :
     fromString? α (toJsonString x) r = .ok x := sorry
 
 /-! ## Typed data from a node, and lookups by a path -/
@@ -475,9 +499,11 @@ theorem JsonLib.Guarantee.typed_back
 theorem JsonLib.Guarantee.node_decode_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
     {c : Content} (h : n.Says c) {x : α} (hx : n.decode? α = .ok x) : Means d.options c x := sorry
 
-/-- And `decode?` reads something whenever something is right for what the node says. -/
+/-- And `decode?` reads something whenever something is right for what the node says, if the integers of the document are
+written as the option `integers` asks (`Doc.PlainIntegers`, about every whole-valued number of the document, not only those read
+as integers). -/
 theorem JsonLib.Guarantee.node_decode_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
-    {c : Content} (h : n.Says c) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x := sorry
+    {c : Content} (h : n.Says c) (hp : d.PlainIntegers) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x := sorry
 
 /-- An error of `decode?` on a node that `find?` reaches from the root is true, as in `typed_error`: its kind is true of a
 node `m` of the document, its position is where the text of `m` begins, and its path leads from the root to `m`, or, if `m` is
@@ -529,18 +555,23 @@ theorem JsonLib.Guarantee.typed_within {α : Type} [FromJson α] {a : ByteArray}
 /-! ## Derived instances -/
 
 /-- What `deriving FromJsonSpec` defines, for the example `structure Person where (name : String) (boss : Option Person)
-(team : List (String × Person) := [])`: a person is right for a content if each field is right for the member with its
-name. If there is no such member, the third argument counts: `none` is an error, `some y` is the default `y`. -/
+(team : List (String × Person) := [])`: a person is right for a content if the content is an object with no member
+of another name, and each field is right for the member with its name. If there is no such member, the third argument
+counts: `none` is an error, `some y` is the default `y`. The field `boss` of type `Option Person` is read as
+`Internal.OptionField Person`: a member is read as a `Person`, so that `null` is an error, and no member is `none`. -/
 theorem JsonLib.Guarantee.derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
-    Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
+    Means o c x ↔ o.Only c #["name", "boss", "team"] ∧ MeansField o c "name" none x.name ∧
+      MeansField (α := Internal.OptionField ExampleTypes.Person) o c "boss" (some none) x.boss ∧
       MeansField o c "team" (some []) x.team := sorry
 
 /-- Deriving the proof instances for `Person` gives `FromJsonSpec`, `FromJsonErrors`, and `LawfulJson`. -/
 theorem JsonLib.Guarantee.derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors ExampleTypes.Person ∧
     LawfulJson ExampleTypes.Person := sorry
 
-/-- Every person that is written is read back, however the persons are nested. -/
-theorem JsonLib.Guarantee.derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+/-- Every person that is written is read back, however the persons are nested, if each number of the tree has at most 5000 zeros at
+its end (`hw`). -/
+theorem JsonLib.Guarantee.derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? ExampleTypes.Person (toJsonString x) = .ok x := sorry
 
 /-! ## Texts in pieces, and JSON Lines -/
@@ -910,11 +941,14 @@ theorem JsonLib.Guarantee.tree_accessors (j : Json) :
     (j.kind = .object ↔ ∃ ns vs, j = .obj ns vs) := sorry
 
 /-- `int?` returns an integer exactly for a number that is this integer, and `nat?` likewise for a natural number, as for a
-node (`node_integer`). If `maxZeros` is given, the number may have no more zeros at its end than it says (`exp`, the exponent
-of the number written with a coefficient that has no zero at its end). -/
+node with `integers := .whole` (`node_integer`): a tree does not say how its numbers are written. If `maxZeros` is given, the
+number may have no more zeros at its end than it says, and in any case fewer than 2^32 (`exp`, the exponent of the number
+written with a coefficient that has no zero at its end). -/
 theorem JsonLib.Guarantee.tree_integer (j : Json) (z : Option Nat) :
-    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k) ∧
-    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k := sorry
+    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧
+      (∀ k, z = some k → x.exp.toNat ≤ k) ∧ x.exp.toNat < 2 ^ 32) ∧
+    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧
+      (∀ k, z = some k → x.exp.toNat ≤ k) ∧ x.exp.toNat < 2 ^ 32 := sorry
 
 /-- **JSON Merge Patch** (RFC 7396, section 2). A patch that is no object replaces the target. -/
 theorem JsonLib.Guarantee.merge_patch_replace {target patch : Json} (h : ∀ ns vs, patch ≠ .obj ns vs) :
@@ -993,7 +1027,15 @@ floats also `JsonSpec/Related/Interoperability.lean`. Then, of this package (dir
 * *For the budget of zeros*: `Content.zeros` (`Budget.lean`), the zeros of all numbers of a content. `node_decode_within`
   says that `Doc.Node.zeros` of the library, which `typed_within` holds against the budget, is `Content.zeros` of what the node
   says, so the code of `Doc.Node.zeros`, which goes through the index, need not be read.
-* *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField` and `ReadOptions.member` (`Fields.lean`):
+* *For integers in plain digits*: `PlainNumeral` (`Plain.lean`), the texts `-?(0|[1-9][0-9]*)` other than `-0`, and
+  `Doc.Node.WrittenPlain`, that the node stands for such a text (`Doc.Node.TextIs`, with `Doc.Node.endOf` of the library and
+  `Internal.pos`, `Describes.lean`, the number of bytes of a text). `Doc.PlainIntegers` (`Numbers.lean`): every number of a
+  document whose value is whole is so written, not only those that are read as integers, or the option `integers` is `.whole`; a
+  hypothesis where something has to be read. `ReadOptions.zerosAllowed`
+  (`Numbers.lean`), with `Internal.JsonNumber.zeroBound` of the library: the zeros that `Ok` counts for `Int` and `Nat`.
+  `Json.ZerosWithin` (`WrittenPlain.lean`), with `Json.AllNumbers` and `Internal.ZerosFit` (`WriteNumber.lean`): each number of a
+  tree has at most so many zeros at its end, the condition under which the writer puts an integer in plain digits.
+* *For typed data* `Means` (`Read.lean`, `TreeMap.lean`), with `MeansField`, `ReadOptions.member` and `ReadOptions.Only` (`Fields.lean`):
   which datum is right for which content. And `Ok` (`Lawful.lean`): which data come back when they are written and read.
   Both are defined for each type. Whoever writes an instance by hand can define them too weakly, and then the theorems
   say little.

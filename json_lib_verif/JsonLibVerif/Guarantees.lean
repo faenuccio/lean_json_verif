@@ -77,7 +77,25 @@ theorem json_limits_forced {o : ReadOptions} {L : JsonSpec.Limits}
     {c : Content} (hT : JsonText T c) (ht : (c.treat? o.policy.treatment).isSome) : L.Admits T c ↔ o.limit.Admits T c :=
   Json.limits_forced h h' hT ht
 
-theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
+theorem doc_accepts (a : ByteArray) : (∃ d, Doc.parseBytes a = .ok d) ↔
+    (∃ c, JsonBytes a.data.toList c ∧ (c.treat? ⟨none, some .reject⟩).isSome) ∧ a.size < USize.size := by
+  constructor
+  · rintro ⟨d, h⟩
+    obtain ⟨_, hb, _⟩ := Doc.parse_says h
+    obtain ⟨c, T, hT, hj⟩ := Doc.declaration_isJson.1 (Doc.parse_isJson h)
+    have hs := Doc.declaration_says.2 ⟨hT, hj⟩
+    exact ⟨⟨c, ⟨T, hT, hj⟩, ((Doc.accepted_iff hs).1 ⟨d, h⟩).2⟩, by rw [show a = d.bytes from hb.symm]; exact d.small⟩
+  · rintro ⟨⟨c, ⟨T, hT, hj⟩, hr⟩, hs⟩
+    refine (Doc.accepted_iff (Doc.declaration_says.2 ⟨hT, hj⟩)).2 ⟨⟨?_, fun _ h => (nomatch h),
+      fun _ _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h)⟩, hr⟩
+    intro m hm
+    have hm : some (USize.size - 1) = some m := hm
+    cases hm
+    rw [hT, Array.length_toList]
+    show a.size ≤ _; omega
+
+theorem doc_accepts_all (a : ByteArray) :
+    (∃ d, Doc.parseBytes a { repeatedNames := .keepAll } = .ok d) ↔ IsJsonBytes a.data.toList ∧ a.size < USize.size := by
   constructor
   · rintro ⟨d, h⟩
     obtain ⟨_, hb, _⟩ := Doc.parse_says h
@@ -121,26 +139,37 @@ theorem node_number {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {x : Jso
     n.num? = .ok x ↔ c = .number x.decimal := h.num?_ok
 
 theorem node_integer {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) :
-    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
-      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧
-    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧
-      ∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z := ⟨fun _ => h.int?_ok, fun _ => h.nat?_ok⟩
+    (∀ i : Int, n.int? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧ (d.options.integers = .whole →
+        (∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧ x.exponent.toNat < 2 ^ 32) ∧
+      (d.options.integers ≠ .whole → n.WrittenPlain)) ∧
+    ∀ i : Nat, n.nat? = .ok i ↔ ∃ x, c = .number x ∧ x.toRat = i ∧ (d.options.integers = .whole →
+        (∀ z, d.options.maxZeros = some z → x.exponent.toNat ≤ z) ∧ x.exponent.toNat < 2 ^ 32) ∧
+      (d.options.integers ≠ .whole → n.WrittenPlain) :=
+  ⟨fun _ => (h.int?_ok).trans (by simp only [Doc.Node.integerOk_iff]), fun _ => (h.nat?_ok).trans (by simp only [Doc.Node.integerOk_iff])⟩
 
-theorem node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) {z : Nat}
-    (hz : d.options.maxZeros = some z) {x : Decimal} (hc : c = .number x) :
+theorem node_integer_limit {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hw : d.options.integers = .whole) {z : Nat}
+    (hz : d.options.maxZeros = some z) (hz' : z < 2 ^ 32) {x : Decimal} (hc : c = .number x) :
     ((∃ i : Int, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Int, n.int? = .ok i ∧ x.toRat = i) ∨
         (z < x.exponent.toNat ∧ n.int? = n.fail (.tooManyZeros z))) ∧
     ((∃ i : Nat, x.toRat = i) → (x.exponent.toNat ≤ z ∧ ∃ i : Nat, n.nat? = .ok i ∧ x.toRat = i) ∨
         (z < x.exponent.toNat ∧ n.nat? = n.fail (.tooManyZeros z))) := by
-  have allows : JsonNumber.Allows d.options.maxZeros x.exponent.toNat ↔ x.exponent.toNat ≤ z := by
-    rw [hz]; exact ⟨fun h => h z rfl, fun h z' e => by cases e; exact h⟩
+  have hb : Internal.JsonNumber.zeroBound d.options.maxZeros = z := by
+    rw [hz]; show min z Internal.JsonNumber.zeroCap = z; unfold Internal.JsonNumber.zeroCap; omega
+  have ok : ∀ {x : Decimal}, x.exponent.toNat ≤ z → n.IntegerOk x := fun hle => by
+    unfold Doc.Node.IntegerOk; rw [ite_eq_left hw]; unfold JsonNumber.Allows; omega
   refine ⟨fun ⟨i, hi⟩ => ?_, fun ⟨i, hi⟩ => ?_⟩
   · by_cases hle : x.exponent.toNat ≤ z
-    · exact .inl ⟨hle, i, h.int?_ok.2 ⟨x, hc, hi, allows.2 hle⟩, hi⟩
-    · exact .inr ⟨Nat.lt_of_not_le hle, h.int?_tooManyZeros.2 ⟨x, hc, ⟨i, hi⟩, hz, Nat.lt_of_not_le hle⟩⟩
+    · exact .inl ⟨hle, i, h.int?_ok.2 ⟨x, hc, hi, ok hle⟩, hi⟩
+    · exact .inr ⟨Nat.lt_of_not_le hle, h.int?_tooManyZeros.2 ⟨hw, x, hc, ⟨i, hi⟩, hb.symm, Nat.lt_of_not_le hle⟩⟩
   · by_cases hle : x.exponent.toNat ≤ z
-    · exact .inl ⟨hle, i, h.nat?_ok.2 ⟨x, hc, hi, allows.2 hle⟩, hi⟩
-    · exact .inr ⟨Nat.lt_of_not_le hle, h.nat?_tooManyZeros.2 ⟨x, hc, ⟨i, hi⟩, hz, Nat.lt_of_not_le hle⟩⟩
+    · exact .inl ⟨hle, i, h.nat?_ok.2 ⟨x, hc, hi, ok hle⟩, hi⟩
+    · exact .inr ⟨Nat.lt_of_not_le hle, h.nat?_tooManyZeros.2 ⟨hw, x, hc, ⟨i, hi⟩, hb.symm, Nat.lt_of_not_le hle⟩⟩
+
+/-- With `integers := .plain`, a number not written in plain digits is refused by `int?` and `nat?`. -/
+theorem node_integer_plain {d : Doc} {n : d.Node} {c : Content} (h : n.Says c) (hw : d.options.integers ≠ .whole)
+    {x : Decimal} (hc : c = .number x) (hp : ¬ n.WrittenPlain) :
+    n.int? = n.fail (.notPlainInteger "Int") ∧ n.nat? = n.fail (.notPlainInteger "Nat") :=
+  ⟨h.int?_notPlain.2 ⟨hw, x, hc, hp⟩, h.nat?_notPlain.2 ⟨hw, x, hc, hp⟩⟩
 
 theorem node_elements {d : Doc} {n : d.Node} {cs : List Content} (h : n.Says (.array cs)) :
     ∃ ns, n.elems? = .ok ns ∧ ns.size = cs.length ∧ ∀ i (h : i < ns.size) (h' : i < cs.length), ns[i].Says cs[i] := h.elems?
@@ -360,7 +389,7 @@ theorem writeTo_pieces (h : IO.FS.Stream) (j : Json) (o : WriteOptions) :
 theorem write_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = true) : ∀ c ∈ (j.write o).toList, c.toNat < 0x80 :=
   Json.write_ascii j ho
 
-theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly 0 :=
+theorem write_layout (j : Json) (o : WriteOptions) : (j.write o).toList = j.layoutText o.layout o.asciiOnly o.maxZeros 0 :=
   Json.write_layout j o
 
 theorem equal_iff {a b : Json} : (a == b) = true ↔ Value.Equiv a.value b.value := Json.beq_iff
@@ -434,9 +463,9 @@ theorem typed_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {
 
 theorem typed_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {a : ByteArray} {o : ReadOptions}
     {T : List Char} {c : Content} (hT : (Doc.declaration o).Says a T c) {d : Doc}
-    (hd : Doc.parseBytes a o = .ok d) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x :=
+    (hd : Doc.parseBytes a o = .ok d) (hp : d.PlainIntegers) (hx : ∃ x : α, Means o c x) : ∃ x, fromBytes? α a o = .ok x :=
   have h := (Doc.accepted_iff hT).1 ⟨d, hd⟩
-  fromBytes?_exists hT h.1 h.2 hx
+  fromBytes?_exists hT h.1 h.2 (fun d' hd' => by rw [hd] at hd'; cases hd'; exact hp) hx
 
 theorem typed_parse_error {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions} {e : ParseError} :
     fromBytes? α a o = .error (.parse e) ↔ Doc.parseBytes a o = .error e := fromBytes?_parse
@@ -462,8 +491,9 @@ theorem typed_write {α : Type} [ToJson α] (x : α) :
   ⟨toJsonString_eq x, by rw [toJsonString_eq]; exact Json.write_strict _ _⟩
 
 theorem typed_back {α : Type} [ToJson α] [FromJson α] [JsonOk α] [LawfulJson α] (x : α) {r : ReadOptions}
-    (hx : Ok r.maxZeros x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? α (toJsonString x) r = .ok x := fromString?_toJsonString x hx hs hr
+    (hx : Ok r.zerosAllowed x) (hr : r.limits = {}) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : r.integers = .whole ∨ (toJson x).ZerosWithin (some 5000)) :
+    fromString? α (toJsonString x) r = .ok x := fromString?_toJsonString x hx hs hr hw
 
 /-! ## Typed data from a node, and lookups by a path -/
 
@@ -496,8 +526,8 @@ theorem node_decode_right {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec
   Doc.Node.decode?_ok h hx
 
 theorem node_decode_exists {α : Type} [FromJson α] [JsonMeans α] [FromJsonSpec α] {d : Doc} {n : d.Node}
-    {c : Content} (h : n.Says c) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x :=
-  Doc.Node.decode?_exists h hx
+    {c : Content} (h : n.Says c) (hp : d.PlainIntegers) (hx : ∃ x : α, Means d.options c x) : ∃ x, n.decode? α = .ok x :=
+  Doc.Node.decode?_exists h hp hx
 
 theorem node_decode_error {α : Type} [FromJson α] [FromJsonErrors α] {d : Doc} {n : d.Node}
     {p : Array PathSegment} (hn : d.root.find? p = .ok (some n)) {e : DecodeError} (he : n.decode? α = .error e) :
@@ -542,7 +572,8 @@ theorem typed_within {α : Type} [FromJson α] {a : ByteArray} {o : ReadOptions}
 /-! ## Derived instances -/
 
 theorem derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} :
-    Means o c x ↔ MeansField o c "name" none x.name ∧ MeansField o c "boss" (some none) x.boss ∧
+    Means o c x ↔ o.Only c #["name", "boss", "team"] ∧ MeansField o c "name" none x.name ∧
+      MeansField (α := Internal.OptionField ExampleTypes.Person) o c "boss" (some none) x.boss ∧
       MeansField o c "team" (some []) x.team := by
   show ExampleTypes.Person.Right o c x ↔ _
   rw [ExampleTypes.Person.Right.eq_def]
@@ -551,9 +582,10 @@ theorem derived_right {o : ReadOptions} {c : Content} {x : ExampleTypes.Person} 
 theorem derived_instances : FromJsonSpec ExampleTypes.Person ∧ FromJsonErrors ExampleTypes.Person ∧
     LawfulJson ExampleTypes.Person := ⟨inferInstance, inferInstance, inferInstance⟩
 
-theorem derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size) :
+theorem derived_back (x : ExampleTypes.Person) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
     fromString? ExampleTypes.Person (toJsonString x) = .ok x :=
-  fromString?_toJsonString_default x (ExampleTypes.person_all_ok x) hs
+  fromString?_toJsonString_default x (ExampleTypes.person_all_ok x) hs hw
 
 /-! ## Pieces and lines -/
 
@@ -828,9 +860,13 @@ theorem tree_accessors (j : Json) :
   ⟨fun _ => Json.bool?_eq_some, fun _ => Json.str?_eq_some, fun _ => Json.elems?_eq_some, Json.kind_eq j⟩
 
 theorem tree_integer (j : Json) (z : Option Nat) :
-    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k) ∧
-    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧ ∀ k, z = some k → x.exp.toNat ≤ k :=
-  ⟨fun _ => Json.int?_eq_some, fun _ => Json.nat?_eq_some⟩
+    (∀ i : Int, j.int? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧
+      (∀ k, z = some k → x.exp.toNat ≤ k) ∧ x.exp.toNat < 2 ^ 32) ∧
+    ∀ i : Nat, j.nat? z = some i ↔ ∃ x, j = .num x ∧ x.decimal.toRat = i ∧
+      (∀ k, z = some k → x.exp.toNat ≤ k) ∧ x.exp.toNat < 2 ^ 32 := by
+  have e : ∀ k : Nat, JsonNumber.Allows z k ↔ (∀ k', z = some k' → k ≤ k') ∧ k < 2 ^ 32 := fun k => by
+    rw [JsonNumber.allows_iff]; unfold Internal.JsonNumber.zeroCap; exact and_congr_right fun _ => by omega
+  exact ⟨fun _ => Json.int?_eq_some.trans (by simp only [e]), fun _ => Json.nat?_eq_some.trans (by simp only [e])⟩
 
 theorem merge_patch_replace {target patch : Json} (h : ∀ ns vs, patch ≠ .obj ns vs) :
     target.mergePatch patch = patch :=

@@ -765,10 +765,10 @@ open JsonLib
 checked by itself, then on random trees. The reference here is written again from `toString` and `stringOf`, with no routine in
 C, and the whole writer is compared with `writeValue` in the compact layout, which has no runs. -/
 
-/-- `pushParts out neg c x js`, written again from `toString` of Lean core, so with no routine in C (in the fast mode `pushParts`
-itself calls `pushInteger`): the digits and up to 20 zeros (with `js` only below 10^21), else `d.ddde±y`; with places, below
-10^-6 and more than six places `d.ddde-y`, else the places after `0.` or among the digits. -/
-def partsRef (neg : Bool) (c : Nat) (x : Int) (js : Bool) : String :=
+/-- `pushParts out neg c x js limit`, written again from `toString` of Lean core, so with no routine in C (in the fast mode
+`pushParts` itself calls `pushInteger`): the digits and up to `limit` zeros (with `js` up to 20 and only below 10^21), else
+`d.ddde±y`; with places, below 10^-6 and more than six places `d.ddde-y`, else the places after `0.` or among the digits. -/
+def partsRef (neg : Bool) (c : Nat) (x : Int) (js : Bool) (limit : Option Nat := some 5000) : String :=
   let ds := toString c
   let n := ds.length
   let zeros (k : Nat) := String.ofList (List.replicate k '0')
@@ -778,7 +778,9 @@ def partsRef (neg : Bool) (c : Nat) (x : Int) (js : Bool) : String :=
       (if y < 0 then "e-" else "e+") ++ toString y.natAbs
   (if neg then "-" else "") ++
     if 0 ≤ x then
-      if x ≤ 20 ∧ (js = false ∨ c < 10 ^ (21 - x.toNat)) then ds ++ zeros x.toNat else sci
+      let plain : Bool := if js then decide (x ≤ 20 ∧ c < 10 ^ (21 - x.toNat))
+        else match limit with | none => true | some z => decide (x.toNat ≤ z)
+      if plain then ds ++ String.ofList (List.replicate x.toNat '0') else sci
     else
       let f := x.natAbs
       if 6 < f ∧ n ≤ f - 6 then sci -- `c < 10^(f - 6)`
@@ -804,7 +806,7 @@ def runRef (ascii isObject : Bool) (names : Array String) (values : Array Json) 
 def num (neg : Bool) (c : Nat) (e : Int) : Json := .num (JsonNumber.make neg c e)
 
 /-- Numbers of every shape the routine distinguishes: integers at every power of ten and around 2^63 and 2^64, beyond 64 bits,
-zeros at the end up to 21 (exponent above 20), points at every place, tiny numbers, exponents that are not scalars. -/
+zeros at the end up to 21 (exponent above 20) and around 5000 (the default of `WriteOptions.maxZeros`), points at every place, tiny numbers, exponents that are not scalars. -/
 def runNumbers : Array Json := Id.run do
   let mut a : Array Json := #[num false 0 0, num true 0 0]
   for k in [0:21] do
@@ -814,7 +816,7 @@ def runNumbers : Array Json := Id.run do
         a := a.push (num neg c (k : Int))
         a := a.push (num neg c (-(k : Int)))
         a := a.push (num neg c (-(k : Int) - 6))
-  for e in [21, 22, 25, 30, 300, -300, -400, 400, 2 ^ 31, -(2 ^ 31), 2 ^ 40, -(2 ^ 40), 2 ^ 70, -(2 ^ 70)] do
+  for e in [21, 22, 25, 30, 300, -300, -400, 400, 4999, 5000, 5001, 6000, 2 ^ 31, -(2 ^ 31), 2 ^ 40, -(2 ^ 40), 2 ^ 70, -(2 ^ 70)] do
     for c in [1, 7, 12345, 2 ^ 63 - 1, 2 ^ 64 + 3] do
       a := a.push (num false c e)
       a := a.push (num true c e)
@@ -870,6 +872,10 @@ def checkTree (t : Tally) (j : Json) : IO Tally := do
     t ← t.check "write, runs" (same (j.write { asciiOnly := ascii }) ref) fun _ => s!"{ascii} {ref}"
   let ref := Id.run (writeValue pure (Layout.space .compact) false j "é€")
   t ← t.check "appendTo, runs" (same (j.appendTo "é€") ref) fun _ => ref
+  -- other settings of `maxZeros` take the writer without runs
+  for z in [some 0, some 20, some 400] do
+    let ref := Id.run (writeValue pure { Layout.space .compact with zeros := z } false j "")
+    t ← t.check "write, maxZeros" (same (j.write { maxZeros := z }) ref) fun _ => s!"{z} {ref}"
   return t
 
 /-- The routines for runs of scalars and the writer that uses them. -/
@@ -1215,7 +1221,7 @@ def run : IO Tally := do
       (true, 2 ^ 63 - 1, "-9223372036854775807"), (false, 2 ^ 63, "9223372036854775808"),
       (true, 2 ^ 63, "-9223372036854775808")] do
     for js in [false, true] do
-      let got := JsonLib.Internal.pushParts "é" neg coeff 0 js
+      let got := JsonLib.Internal.pushParts "é" neg coeff 0 js (some 5000)
       t ← t.check "pushParts at 2^63" (got == "é" ++ text) fun _ => s!"{neg} {coeff} {js}: {got}"
   -- strings: empty, ASCII of every length up to 70 with a character of each length at every place, invalid sequences at every
   -- place, and random texts

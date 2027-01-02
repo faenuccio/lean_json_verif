@@ -17,10 +17,15 @@ namespace JsonLib.ExampleTypes
 structure NoField where
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-@[json_strict] structure NoFieldStrict where
+@[json_skip_unknown] structure NoFieldLenient where
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 structure Single where
+  a : Nat
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
+
+/-- With `json_skip_unknown` a member of another name is skipped. -/
+@[json_skip_unknown] structure SingleLenient where
   a : Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
@@ -46,12 +51,12 @@ structure Defaults where
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- Names that are not in `names` are errors; the second is U+FFFD. -/
-@[json_strict, json_names b => "\uFFFD"] structure Known where
+@[json_names b => "\uFFFD"] structure Known where
   a : Nat
   b : Nat := 0
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-/-- `json_strict` is inherited. -/
+/-- Unknown names are errors here too. -/
 structure KnownMore extends Known where
   c : Nat := 0
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
@@ -105,7 +110,7 @@ inductive Color where
   | later : Option Nat → Outcome α
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-@[json_strict] inductive OnlyArguments where
+inductive OnlyArguments where
   | a (n : Nat)
   | b : Nat → OnlyArguments
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
@@ -203,19 +208,33 @@ def HiddenField.sum (h : HiddenField) : Nat := h.a + h.b
 
 /-! ## Fields that are left out -/
 
-/-- `a?` and `b?` are left out for `none`. `c?` is written as `null`, since the reader takes the default if it is absent. -/
+/-- Every field of a type `Option` is left out for `none`, and `some x` is written as `x`; a member that is present is read as the
+type inside. So `e` comes back also as `some none`, which is written as `null`. -/
 structure Optional where
   a? : Option Nat
   b? : Option (Array Nat) := none
+  d : Option Nat
+  e : Option (Option Nat)
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
+
+/-- With `json_null_as_none` the form of Lean core: `null` is `none` as well, and an absent field takes its default. -/
+@[json_null_as_none] structure OptionalNull where
+  a? : Option Nat
   c? : Option Nat := some 7
   d : Option Nat
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq
 
-/-- Arguments of constructors keep the question mark in their names, and are always written. -/
-@[json_strict, json_names given.x? => "y?"] inductive OptionalArgs where
+/-- Arguments of constructors keep the question mark in their names; those with names follow the rule for fields. -/
+@[json_names given.x? => "y?"] inductive OptionalArgs where
   | one (o? : Option Nat)
-  | more (a : Nat) (b? : Option (Array Nat) := none) (c? : Option Nat := some 7) (d : Option Nat) (e? : Option Nat := some a) (f? : Nat)
+  | more (a : Nat) (b? : Option (Array Nat) := none) (d : Option Nat) (e : Option (Option Nat)) (f? : Nat)
   | given (x? : Option Nat)
+  | plain : Option Nat → Nat → OptionalArgs
+  deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq, Repr
+
+/-- The same with `json_null_as_none`, and defaults. -/
+@[json_null_as_none] inductive OptionalArgsNull where
+  | more (a : Nat) (c? : Option Nat := some 7) (d : Option Nat) (e? : Option Nat := some a)
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson, DecidableEq, Repr
 
 /-- `Ok` excludes the numbers that are `-0.0`. -/
@@ -275,7 +294,7 @@ structure WideOf (α β : Type) (k : Nat) where
   f18 : List β
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
-@[json_strict, json_names f9 => "nine"] structure WideTree where
+@[json_names f9 => "nine"] structure WideTree where
   f0 : Option WideTree
   f1 : Bool
   f2 : Bool
@@ -293,7 +312,7 @@ structure WideOf (α β : Type) (k : Nat) where
   f14 : Nat
   f15 : Nat
   f16 : Nat
-  f17 : Option WideTree := f0
+  f17 : Option WideTree
   deriving FromJson, FromJsonSpec, FromJsonErrors, ToJson, LawfulJson
 
 /-- The parts of a reader do not take their names from the constructor, which may have none. -/
@@ -380,19 +399,24 @@ theorem person_ok_mark {s : String} {o : ReadOptions} {x : Person}
 
 /-! ## What is written comes back
 
-`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. Types with `Nat` or
-`Int` inside are read without a limit on zeros here; with the default limit their numbers need at most 5000 zeros. -/
+`simp` shows that all data of a type without `Float` come back; for a recursive type by an induction. With the default options
+integers are read in plain digits, whatever their size; with `integers := .whole` and the default limit their numbers need at most
+5000 zeros. The condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers
+in plain digits. -/
 
 /-- Every `Optional` that is written is read back, if its text fits into the memory. -/
-theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Optional (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem optional_back (x : Optional) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Optional (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- Every `OptionalArgs` that is written is read back, if its text fits into the memory. -/
-theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? OptionalArgs (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem optionalArgs_back (x : OptionalArgs) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? OptionalArgs (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
-theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Wide50 (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+theorem wide_back (x : Wide50) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Wide50 (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 
 /-- A measured value comes back exactly under the condition on its number. -/
 theorem measured_ok (x : Measured Nat) : Ok none x ↔ x.value ≠ -0.0 := by simp
@@ -407,8 +431,9 @@ theorem expr_ok : ∀ x : Expr, Ok none x
     exact fun x _ => expr_ok x
 
 /-- The same for expressions, of any depth. -/
-theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Expr (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (expr_ok x) hs
+theorem expr_back (x : Expr) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Expr (toJsonString x) = .ok x := fromString?_toJsonString_default x (expr_ok x) hs hw
 
 /-- All persons come back, however the bosses and teams are nested. -/
 theorem person_all_ok {z : Option Nat} : ∀ x : Person, Ok z x
@@ -423,5 +448,10 @@ theorem person_all_ok {z : Option Nat} : ∀ x : Person, Ok z x
 
 /-- What the private type `Hidden` is written as. -/
 def hiddenText (a : Nat) (b : Option Nat) : String := toJsonString (Hidden.mk a b)
+
+/-- A type without instances, to which a later module gives attributes and instances (`Examples.lean`). -/
+structure Elsewhere where
+  size : Option Nat
+  deriving Repr
 
 end JsonLib.ExampleTypes

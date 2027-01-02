@@ -362,7 +362,7 @@ structure Pair where
 instance : FromJson Pair where
   read n := return { a := ← n.field Nat "a", b := ← n.field (Option Nat) "b" }
 
-/-- Two types that differ only in the number of fields, and the same with `json_strict`. -/
+/-- Two types that differ only in the number of fields, and the same extended, which refuse an unknown member as well. -/
 structure Fields32 where
   (f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 : Option Nat)
   deriving FromJson
@@ -373,8 +373,8 @@ structure Fields128 where
    f98 f99 f100 f101 f102 f103 f104 f105 f106 f107 f108 f109 f110 f111 f112 f113 f114 f115 f116 f117 f118 f119 f120 f121 f122 f123
    f124 f125 f126 f127 : Option Nat)
   deriving FromJson
-@[json_strict] structure Strict32 extends Fields32 deriving FromJson
-@[json_strict] structure Strict128 extends Fields128 deriving FromJson
+structure Strict32 extends Fields32 deriving FromJson
+structure Strict128 extends Fields128 deriving FromJson
 
 /-- The number of elements in which there is an error. -/
 def errorsIn (α : Type) [FromJson α] (d : Option Doc) : Nat :=
@@ -489,8 +489,8 @@ def lineCases : List Case :=
 
 /-- Functions with inputs of their own. -/
 def others : List Case :=
-  let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) : Case :=
-    case s!"fromString?: {name}" text fun s => resultSize f (fromString? α s)
+  let typed (name : String) (α : Type) [FromJson α] (f : α → Nat) (text : Nat → String) (o : ReadOptions := {}) : Case :=
+    case s!"fromString?: {name}" text fun s => resultSize f (fromString? α s o)
   let array (n : Nat) (f : Nat → String) : String := "[" ++ list n f ++ "]"
   let writes (name : String) {α : Type} [ToJson α] (x : Nat → α) : Case :=
     case s!"toJsonString: {name}" x fun x => (toJsonString x).utf8ByteSize
@@ -510,8 +510,9 @@ def others : List Case :=
    onRoot "int?, many digits" digits fun d => d.root.int?.toOption.elim 0 fun i => (i % 10).toNat,
    onRoot "nat?, many digits" digits fun d => d.root.nat?.toOption.elim 0 (· % 10),
    onRoot "float?, many digits" digits fun d => d.root.float?.toOption.elim 0 (·.toBits.toNat % 10),
-   -- without a limit, as with one the number is refused
-   case "int? and nat?, many zeros to write out" (fun n => (Doc.parse s!"7e{n}" { maxZeros := none }).toOption)
+   -- without a limit, as with one the number is refused; with `integers := .whole`, as in plain digits `7e{n}` is no integer
+   case "int? and nat?, many zeros to write out"
+     (fun n => (Doc.parse s!"7e{n}" { maxZeros := none, integers := .whole }).toOption)
      (·.elim 0 fun d => (d.root.int?.toOption.elim 0 fun i => (i % 11).toNat) + d.root.nat?.toOption.elim 0 (· % 11)),
    onRoot "find?, long path" (fun n => "".pushn '[' n ++ "0" ++ "".pushn ']' n) fun d =>
      ((d.root.find? (Array.replicate (d.bytes.size / 2) (.index 0))).toOption.bind id).elim 0 (·.start),
@@ -525,16 +526,18 @@ def others : List Case :=
    typed "Array UInt8" (Array UInt8) Array.size fun n => array n fun i => toString (i % 256),
    typed "Array Int64" (Array Int64) Array.size fun n => array n fun i => s!"-{i}",
    case "fromStringWithin?: Array Int, each with zeros" (fun n => array n fun i => s!"{i}e3") fun s =>
-     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000),
-   typed "Array UInt64, in strings" (Array UInt64) Array.size fun n => array n fun i => s!"\"{i}\"",
-   typed "UInt64, a long string of digits" UInt64 UInt64.toNat fun n => "\"".pushn '7' (100 * n) ++ "\"",
+     resultSize Array.size (fromStringWithin? (Array Int) s 1000000000 { integers := .whole }),
+   typed "Array UInt64, in strings" (Array UInt64) Array.size (fun n => array n fun i => s!"\"{i}\"") { digitStrings := true },
+   typed "UInt64, a long string of digits" UInt64 UInt64.toNat (fun n => "\"".pushn '7' (100 * n) ++ "\"") { digitStrings := true },
    typed "Array Nat" (Array Nat) Array.size fun n => array n toString,
    typed "Array Nat, last one wrong" (Array Nat) Array.size fun n => array n fun i => if i + 1 = n then "-1" else "1",
    typed "List Float" (List Float) List.length fun n => array n fun i => s!"{i}.5",
    typed "Array String" (Array String) Array.size fun n => array n fun i => s!"\"\\n{i}\"",
    typed "Array (Option Int × Bool)" (Array (Option Int × Bool)) Array.size fun n => array n fun _ => "[null,true]",
    typed "TreeMap" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"{i}\":{i}") ++ "}",
-   typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}",
+   -- with `keepLast`, as by default the second name is refused
+   typed "TreeMap, same name" (Std.TreeMap String Nat) Std.TreeMap.size (fun n => "{" ++ list n (fun i => s!"\"a\":{i}") ++ "}")
+     { repeatedNames := .keepLast },
    case "fromJson?" (fun n => toJson (Array.range n)) fun j => ((fromJson? (Array Nat) j).toOption.elim 0 Array.size),
    writes "TreeMap" fun n => (List.range n).foldl (fun (m : Std.TreeMap String Nat) i => m.insert (toString i) i) {},
    writes "TreeMap of TreeMaps" fun n => (List.range n).foldl
@@ -923,16 +926,17 @@ def decodeKind {α : Type} : Except ReadError α → Option (DecodeError.Kind ×
   | .error (.decode e) => some (e.kind, e.path)
   | _ => none
 
-/-- The budget for the zeros of all integers, as compiled: 100000 times `1e5000` (700 KB) is refused at the third number with a
-budget of 10000 zeros, before an integer is computed; exactly at the budget, and with ordinary numbers, the result is that of
-`fromBytes?`. -/
+/-- The budget for the zeros of all integers, as compiled, with `integers := .whole`, under which `1e5000` is an integer: 100000
+times `1e5000` (700 KB) is refused at the third number with a budget of 10000 zeros, before an integer is computed; exactly at the
+budget, and with ordinary numbers, the result is that of `fromBytes?`. -/
 def budgetHolds (_ : Unit) : Bool :=
   let large (k : Nat) : String := "[" ++ ",".intercalate (List.replicate k "1e5000") ++ "]"
+  let w : ReadOptions := { integers := .whole }
   let ordinary := "[" ++ list 1000 (fun i => s!"\{\"id\":{i},\"price\":{i}.5,\"count\":{i * 10}}") ++ "]"
-  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000) == some (.expansionBudget 10000, #[.index 2]) &&
-  decodeKind (fromStringWithin? (Array Int) (large 2) 9999) == some (.expansionBudget 9999, #[.index 1]) &&
-  (fromStringWithin? (Array Int) (large 2) 10000).toOption == (fromString? (Array Int) (large 2)).toOption &&
-  (fromStringWithin? (Array Int) (large 2) 10000).toOption.isSome &&
+  decodeKind (fromStringWithin? (Array Int) (large 100000) 10000 w) == some (.expansionBudget 10000, #[.index 2]) &&
+  decodeKind (fromStringWithin? (Array Int) (large 2) 9999 w) == some (.expansionBudget 9999, #[.index 1]) &&
+  (fromStringWithin? (Array Int) (large 2) 10000 w).toOption == (fromString? (Array Int) (large 2) w).toOption &&
+  (fromStringWithin? (Array Int) (large 2) 10000 w).toOption.isSome &&
   (fromStringWithin? (Array Json) ordinary 10000).toOption == (fromString? (Array Json) ordinary).toOption &&
   (fromStringWithin? (Array Json) ordinary 10000).toOption.isSome
 

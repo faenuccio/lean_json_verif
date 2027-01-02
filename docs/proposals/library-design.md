@@ -902,7 +902,8 @@ Deriving generates both. A hand-written instance gives only `toJson`.
   and defaults that depend on each other are refused.
 * *An unknown field* is ignored, as by default in [serde](https://serde.rs/container-attrs.html);
   the attribute `@[json_strict]` on the type makes it an error. A name with a lone surrogate is equal to
-  no string, so it is unknown.
+  no string, so it is unknown. (Changed in #276: an unknown field is now an error by default, and `@[json_skip_unknown]` lets
+  a type skip it.)
 * *Names in JSON:* `@[json_names kind => "type"]` on the type gives the field `kind` the name `"type"`,
   and likewise constructors (`c => "…"`) and their arguments (`c.x => "…"`). Lean 4.37 allows no attributes
   on fields, so `@[json_name "type"]` on the field itself is not possible.
@@ -1111,7 +1112,8 @@ Within prototype 1:
 
 * The indexed document is the foundation, subject to the criteria of §10.
 * The new package takes the name `JsonLib` when the old one goes (done); until then it was `json_lib_new/`.
-* Objects ignore unknown fields by default; `@[json_strict]` makes them an error.
+* Objects ignore unknown fields by default; `@[json_strict]` makes them an error. (Changed in #276: unknown fields are errors by
+  default, and `@[json_skip_unknown]` lets a type skip them.)
 * Assembly can follow as an option after the trials in pure Lean (decided on 2026-12-17: left out for now).
 * The precise benchmarks come before streaming, except for what is easy (§13).
 * Lone surrogates: a document is accepted as it is; the error comes when that string is asked for; a

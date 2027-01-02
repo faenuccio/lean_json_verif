@@ -5,9 +5,12 @@
 `@[json_names]`, objects for structures, and the three forms of constructors. It generates the tree, the text without a tree,
 and the proof that they agree.
 
-* A field with a question mark at the end of its name and a type `Option` is left out for `none`, as in Lean core, unless it
-  has a default other than `none`, which the reader would take instead. All other fields are written, with `null` for `none`, and so
-  are all arguments of constructors, also as in Lean core.
+* A field of a type `Option α`, and a named argument of a constructor of such a type, is left out for `none`, and `some x` is
+  written as `x`, as the derived reader reads it. A default other than `none` is refused (`checkOptionDefaults`). Arguments
+  without names are written as they are, with `null` for `none`.
+* With `@[json_null_as_none]` on the type, the form is that of Lean core: a field with a question mark at the end of its name
+  and a type `Option` is left out for `none`, unless it has a default other than `none`, which the reader would take instead.
+  All other fields are written, with `null` for `none`, and so are all arguments of constructors.
 * A recursive type may occur in its parts directly and inside `Array`, `List`, `Option`, pairs, and types with derived
   writers that are not recursive themselves.
 
@@ -198,7 +201,7 @@ partial def derived (w : Walk) (g : Goal) (type v : Expr) (h : MetaM Expr) : Met
       forallTelescope (← inferType ctor) fun xs _ => do
         let whole := mkAppN ctor xs
         withLocalDeclD `h (← hType whole) fun hx => do
-          let r ← constructor_ w g c xs fun x => do mkAppM ``Nat.lt_trans #[← argSmaller whole x, hx]
+          let r ← constructor_ w g F c xs fun x => do mkAppM ``Nat.lt_trans #[← argSmaller whole x, hx]
           let r ← if g == .treeEq then back (inst ++ Walk.eqName F c.name) xs r else pure r
           mkLambdaFVars xs (← mkLambdaFVars #[hx] r)
     let l ← getLevel (← whnf (motive.beta #[v]))
@@ -313,8 +316,11 @@ partial def structure_ (w : Walk) (g : Goal) (type v : Expr) (h : Name → MetaM
   object_ w g (← fields.mapM fun (f, t) => do
     return { json := f.json, val := ← mkProjection v f.name, smaller := h f.name, inner? := ← leftOut? type f t })
 
-/-- The type inside the `Option` of a field that is left out for `none`. -/
+/-- The type inside the `Option` of a field that is left out for `none`: every field of a type `Option α` (`optionInner?`). With
+`json_null_as_none`, as in Lean core, only a field with a question mark at the end of its name, and only if it has no default
+other than `none`, which the reader would take instead. -/
 partial def leftOut? (type : Expr) (f : Field) (t : Expr) : MetaM (Option Expr) := do
+  unless ← nullAsNone type.getAppFn.constName! do return ← optionInner? type.getAppFn.constName! t
   unless f.name.eraseMacroScopes.getString!.endsWith "?" do return none
   let_expr Option α := ← whnfR t | return none
   -- a default that depends on other fields is taken to be another one than `none`
@@ -326,7 +332,7 @@ partial def leftOut? (type : Expr) (f : Field) (t : Expr) : MetaM (Option Expr) 
     return if (← whnf d).isAppOf ``Option.none then some α else none
 
 /-- A constructor with the arguments `xs`. -/
-partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h : Expr → MetaM Expr) : MetaM Expr := do
+partial def constructor_ (w : Walk) (g : Goal) (T : Name) (c : Ctor) (xs : Array Expr) (h : Expr → MetaM Expr) : MetaM Expr := do
   if xs.isEmpty then
     let s := mkStrLit c.json
     let j := mkApp (mkConst ``Json.str) s
@@ -337,8 +343,8 @@ partial def constructor_ (w : Walk) (g : Goal) (c : Ctor) (xs : Array Expr) (h :
     | .treeEq => mkEqRefl j
   let inner (g : Goal) : MetaM Expr := match c.fields? with
     | some fs => do
-      object_ w g ((fs.zip xs).map fun (f, x) =>
-        { json := f.json, val := x, smaller := h x, inner? := none })
+      object_ w g (← ((fs.zip xs).zip c.types).mapM fun ((f, x), t) => do
+        return { json := f.json, val := x, smaller := h x, inner? := ← optionInner? T t })
     | none => do
       if xs.size = 1 then value w g c.types[0]! xs[0]! (h xs[0]!)
       else items w g ((c.types.zip xs).map fun (t, x) => (t, x, h x))
@@ -414,12 +420,14 @@ syntax (name := jsonWriter) "jsonWriter% " ident ppSpace term:max ppSpace num " 
   let w : Walk := { self := name, fns? := if given.isEmpty then none else some fn }
   match ctor? with
   | none => w.structure_ goal type whole fun f => Walk.fieldSmaller whole f
-  | some c => w.constructor_ goal c parts fun x => Walk.argSmaller whole x
+  | some c => w.constructor_ goal name c parts fun x => Walk.argSmaller whole x
 
 /-! ## The handler -/
 
 def mkToJson (T inst : Name) : TermElabM (Array Command) := do
   let info ← checkInductive T
+  forallTelescope info.type fun ps _ =>
+    checkOptionDefaults (mkAppN (Lean.mkConst T (info.levelParams.map mkLevelParam)) ps)
   let header ← mkHeader ``ToJson 0 info
   let env ← getEnv
   let tree := mkIdent (inst ++ `toJson)

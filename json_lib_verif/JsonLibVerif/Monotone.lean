@@ -42,6 +42,10 @@ variable {γ : Type u} [PartialOrder γ] {α β : Type} {o : ReadOptions} {c : C
   · exact .inl h1
   · exact .inr ⟨h1, y, h2, h _ _ _ a b hab h3⟩
 
+@[partial_fixpoint_monotone] theorem grows_optionField (i : γ → JsonMeans α) (x : Internal.OptionField α) (h : MeansGrows i) :
+    Grows (fun f => @Means (Internal.OptionField α) (@instJsonMeansOptionField α (i f)) o c x) :=
+  fun a b hab ⟨y, h1, h2⟩ => ⟨y, h1, h _ _ _ a b hab h2⟩
+
 @[partial_fixpoint_monotone] theorem grows_prod (i : γ → JsonMeans α) (j : γ → JsonMeans β) (x : α × β) (h : MeansGrows i)
     (h' : MeansGrows j) : Grows (fun f => @Means (α × β) (@instJsonMeansProd α β (i f) (j f)) o c x) :=
   fun a b hab ⟨c₁, c₂, h1, h2, h3⟩ => ⟨c₁, c₂, h1, h _ _ _ a b hab h2, h' _ _ _ a b hab h3⟩
@@ -63,6 +67,7 @@ instance (R : γ → ReadOptions → Content → α → Prop) (a : Option α) :
 instance (i : γ → JsonMeans α) : SameAbsent fun f => @instJsonMeansArray α (i f) := ⟨fun _ _ => rfl⟩
 instance (i : γ → JsonMeans α) : SameAbsent fun f => @instJsonMeansList α (i f) := ⟨fun _ _ => rfl⟩
 instance (i : γ → JsonMeans α) : SameAbsent fun f => @instJsonMeansOption α (i f) := ⟨fun _ _ => rfl⟩
+instance (i : γ → JsonMeans α) : SameAbsent fun f => @instJsonMeansOptionField α (i f) := ⟨fun _ _ => rfl⟩
 instance (i : γ → JsonMeans α) (j : γ → JsonMeans β) : SameAbsent fun f => @instJsonMeansProd α β (i f) (j f) :=
   ⟨fun _ _ => rfl⟩
 

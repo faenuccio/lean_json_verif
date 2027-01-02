@@ -118,12 +118,25 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 
 **What changes the meaning of data that are already stored:**
 
-* `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. Both forms are read, so data that it wrote
-  with such fields are read as before. But it reads only strings, so **it does not read such fields from data written now**.
-* **The default of a field counts when the field is absent.** Before, an absent `b : Option Nat := some 3` was `none`, and is now
-  `some 3`; an absent `port : Nat := 80` was an error, and is now 80. The earlier library left out a field `e? : Option Nat := some 7`
-  that was `none`, so such a datum is now read as `some 7`, without an error. (Now `null` is written for it.)
-* `1.0` and `100e-2` are read as a `Nat` or an `Int`, and `==` on trees compares numbers by value, so `1.0 == 1`. Both were not so.
+* `UInt64` and `USize` are written as numbers; the earlier library wrote them as strings. By default only numbers are read. With the
+  option `digitStrings := true` strings are read too, so data that it wrote with such fields are read as before. But it reads only
+  strings, so **it does not read such fields from data written now**.
+* **Data that Lean core wrote.** Four defaults refuse what core accepts or writes:
+  * `"a": null` for a field `a : Option Nat` that is `none`, which core writes: `null` is an error, and `none` is left out. The
+    attribute `@[json_null_as_none]` on the type reads both `null` and absence as `none`, as core does.
+  * Unknown members, which core ignores, are errors, unless the type has `@[json_skip_unknown]`.
+  * A repeated name in an object, of which core keeps the last member, is an error, unless the options say
+    `repeatedNames := .keepLast`.
+  * An integer written otherwise than in plain digits (below) is refused, unless the options say `integers := .whole`.
+* **The default of a field counts when the field is absent.** An absent `port : Nat := 80` was an error, and is now 80. A field of
+  a type `Option` with a default other than `none`, as `b : Option Nat := some 3`, is refused by deriving, unless the type has
+  `@[json_null_as_none]`; with it, an absent `b` is `some 3` (it was `none`), and a field `e? : Option Nat := some 7` that core
+  left out for `none` is read as `some 7`, without an error.
+* **An integer is read only in plain digits** by default, as `-?(0|[1-9][0-9]*)` without `-0`: `1.0`, `1e3` and `-0` are refused as a
+  `Nat`, an `Int` or another integer type, with the error `notPlainInteger`. The option `integers := .whole` reads every number whose
+  value is an integer, as `1.0` and `100e-2`, within the option `maxZeros` (and never more than `2^32 - 1` zeros). `==` on trees
+  compares numbers by value, so `1.0 == 1`, which was not so. A tree keeps no form of its numbers, so `fromJson?` reads its
+  integers by value, within its argument `maxZeros`.
 * An absent argument of a constructor is treated like an absent field; it was an error. An absent field of type `Json` is an error; it
   was `null`.
 * A constructor `a` without arguments is read only from `"a"`, no longer from `{"a": 1}`. A structure without fields, or
@@ -131,7 +144,8 @@ Write `| .number neg coeff exp _ => …`, which makes no object, or `match j.num
 * A tree refuses a lone surrogate, which was replaced, unless the option `loneSurrogates := .replace` is given.
 
 **What is written differently, with the same meaning:** the members of an object keep their order and are no longer sorted; a float has
-all its digits (`0.3333333333333333`, not `0.333333`); large numbers have an exponent (`1e+30`).
+all its digits (`0.3333333333333333`, not `0.333333`); an integer is written in plain digits up to 5000 zeros at its end (the
+option `maxZeros` of `WriteOptions`), and with an exponent beyond (`1e+5001`).
 
 **What is missing:**
 

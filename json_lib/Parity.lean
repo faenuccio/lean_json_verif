@@ -91,12 +91,12 @@ def halfHuge : Nat := 2 ^ 1024 - 2 ^ 970
 
 /-- Writing a float: its 64 bits, and the text of `JsonNumber.ofFloat?` written by `write`. The digits are those of Python 3's
 `repr` (the fewest that read back to the float, and of these the nearest), put in the form of `pushParts` by a separate
-program from the decimal value: the digits and zeros up to an exponent of 20, else `d.ddde+x`; below 10^-6 with more than six
+program from the decimal value: the digits and up to 5000 zeros (the default of `WriteOptions.maxZeros`), else `d.ddde+x`; below 10^-6 with more than six
 places, `d.ddde-x`, else the places after `0.` or the point. Both zeros give `0`. -/
 def floats : List (UInt64 × String) := [
   (0x3FB999999999999A, "0.1"), -- 0.1
   (0x3FD3333333333333, "0.3"), -- 0.3
-  (0x444B1AE4D6E2EF50, "1e+21"), -- 1e+21
+  (0x444B1AE4D6E2EF50, "1000000000000000000000"), -- 1e+21
   (0x4415AF1D78B58C40, "100000000000000000000"), -- 1e+20
   (0x441AC53A7E04BCDA, "123456789012345680000"), -- 1.2345678901234568e+20
   (0x3EB0C6F7A0B5ED8D, "0.000001"), -- 1e-06
@@ -106,15 +106,15 @@ def floats : List (UInt64 × String) := [
   (0x0000000000000001, "5e-324"), -- 5e-324
   (0x0010000000000000, "2.2250738585072014e-308"), -- 2.2250738585072014e-308
   (0x000FFFFFFFFFFFFF, "2.225073858507201e-308"), -- 2.225073858507201e-308
-  (0x7FEFFFFFFFFFFFFF, "1.7976931348623157e+308"), -- 1.7976931348623157e+308
+  (0x7FEFFFFFFFFFFFFF, "17976931348623157".pushn '0' 292), -- 1.7976931348623157e+308
   (0x4340000000000000, "9007199254740992"), -- 9007199254740992.0
   (0x43E0000000000000, "9223372036854776000"), -- 9.223372036854776e+18
   (0x8000000000000000, "0"), -- -0.0
   (0x4059000000000000, "100"), -- 100.0
   (0x3FF8000000000000, "1.5"), -- 1.5
   (0xBF647AE147AE147B, "-0.0025"), -- -0.0025
-  (0x4480F0CF064DD592, "1e+22"), -- 1e+22
-  (0x44B52D02C7E14AF6, "1e+23"), -- 1e+23
+  (0x4480F0CF064DD592, "10000000000000000000000"), -- 1e+22
+  (0x44B52D02C7E14AF6, "100000000000000000000000"), -- 1e+23
   (0x4011666666666666, "4.35"), -- 4.35
   (0x3EB4B3FD5942CD96, "0.000001234"), -- 1.234e-06
   (0x4132D68700000000, "1234567"), -- 1234567.0
@@ -125,13 +125,14 @@ def floats : List (UInt64 × String) := [
 
 /-- Writing a number read from a text, in an array with a second number so that the writer has a run of scalars (`pushRun` in
 the fast mode). The expected text is the exact decimal value of the text in the form of `pushParts`, from the same separate
-program as above (Python 3 `decimal`). The cases: the thresholds 10^21 and 10^-6, trailing zeros, every form of zero, a
+program as above (Python 3 `decimal`). The cases: the thresholds 10^-6 and of 20 zeros (the most that the routine for runs writes
+in place, leaving more to Lean) and 5000 zeros (the default of `WriteOptions.maxZeros`), trailing zeros, every form of zero, a
 coefficient at 2^63 - 1 and 2^63 (the routine for runs takes it as a word below 2^63 and leaves larger ones to Lean), exponents at
 2^31 - 1 and -2^31 (the bounds of a scalar `Int`, which the routine takes as a word) and one beyond each (left to Lean), and the
 longest number the routine writes in place: `-` with 19 digits and 20 zeros, 40 bytes. -/
 def texts : List (String × String) := [
   ("1e20", "100000000000000000000"),
-  ("1e21", "1e+21"),
+  ("1e21", "1000000000000000000000"),
   ("123e18", "123000000000000000000"),
   ("123e19", "1230000000000000000000"),
   ("1e-6", "0.000001"),
@@ -154,11 +155,13 @@ def texts : List (String × String) := [
   ("9223372036854775807e2147483648", "9.223372036854775807e+2147483666"),
   ("9223372036854775807e-2147483649", "9.223372036854775807e-2147483631"),
   ("-9223372036854775807e20", "-922337203685477580700000000000000000000"),
-  ("-9223372036854775807e21", "-9.223372036854775807e+39"),
+  ("-9223372036854775807e21", "-9223372036854775807000000000000000000000"),
   ("-9223372036854775807e-19", "-0.9223372036854775807"),
   ("-9223372036854775807e-24", "-0.000009223372036854775807"),
   ("-9223372036854775807e-25", "-9.223372036854775807e-7"),
   ("1e2147483647", "1e+2147483647"),
+  ("1e5000", "1".pushn '0' 5000),
+  ("7e5001", "7e+5001"),
   ("1e-2147483648", "1e-2147483648"),
   ("5e-1", "0.5"),
   ("0.5e1", "5"),
@@ -370,7 +373,7 @@ def jsNumbers : List (String × Option String) := [
 
 /-- Numbers whose value is 0, with an exponent, written in the usual form: `0` (a `JsonNumber` of value 0 has the exponent 0,
 by design; RFC 8259 §6 gives them all the value zero). And 1.2 · 10^21 as a float, written in the usual form, which has no
-exponent up to 20 zeros: the digits `12` and 20 zeros. Both rules are those of `write` in `README.md` ("Numbers"). -/
+exponent up to 5000 zeros (the default of `WriteOptions.maxZeros`): the digits `12` and 20 zeros. Both rules are those of `write` in `README.md` ("Numbers"). -/
 def zeros : List (String × String) := [
   ("[0e5,0e30,-0e30,0.0e-30,0E+5]", "[0,0,0,0,0]"),
   ("[1.2e21,1.2e21]", "[1200000000000000000000,1200000000000000000000]")]

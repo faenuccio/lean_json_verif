@@ -85,17 +85,20 @@ says of the value is true (`Doc.Error.IsTrue`). It is not proved, for the kinds 
 accepted if that were changed. -/
 inductive DecodeError.Kind where
   /-- A value of the kind `found`, which is none of those in `expected`. The message names what is usual, not all that is accepted: a `Float`
-  can also be one of three strings, a `UInt64` or `USize` the string of its digits, and an `Option` can be `null`. -/
+  can also be one of three strings, a `UInt64` or `USize` the string of its digits (with `digitStrings := true`), and an `Option` can be `null`. -/
   | wrongType (expected : String) (found : JsonKind)
   /-- An object without a member of this name. That the type needs one is known from the reader, and not part of what is proved of
   the error. -/
   | missingField (name : String)
-  /-- A member that `@[json_strict]` does not allow. That the type has no field of this name is known from the reader, and not part
+  /-- A member whose name is of no field, in a derived type without `@[json_skip_unknown]`. That the type has no field of this name is known from the reader, and not part
   of what is proved of the error. -/
   | unknownField (name : String)
   /-- 1.5 as `Nat`, 300 as `UInt8`, the string `"18446744073709551616"` as `UInt64` -/
   | outOfRange (type : String)
-  /-- an integer, but with more zeros after its digits than the option `maxZeros` allows -/
+  /-- A number where an integer of this type was asked for, not written in plain digits, as `1e3`, `1.0`, `1.5` or `-0`, while the
+  options ask for plain digits (`integers := .plain`, the default). -/
+  | notPlainInteger (type : String)
+  /-- an integer, but with more zeros after its digits than the option `maxZeros` allows, or than `2^32 - 1` -/
   | tooManyZeros (bound : Nat)
   /-- Only from `decodeWithin?` and `fromBytesWithin?`: the numbers of the value, up to and including this one, need more zeros
   after their digits in all than the budget, as integers. Proved for those functions (`node_decode_within`): what
@@ -194,6 +197,7 @@ def DecodeError.Kind.describe : DecodeError.Kind → String
   | .missingField k => s!"missing field {k.quote}"
   | .unknownField k => s!"unknown field {k.quote}"
   | .outOfRange t => s!"not a value of type {t}"
+  | .notPlainInteger t => s!"expected an integer of type {t} in plain digits (option integers)"
   | .tooManyZeros b => s!"the integer would need more than {b} zeros after its digits (maxZeros)"
   | .expansionBudget b => s!"the numbers up to here would need more than {b} zeros after their digits in all (budget)"
   | .unknownConstructor f e => s!"unknown constructor {f.quote}, expected one of {", ".intercalate (e.toList.map String.quote)}"

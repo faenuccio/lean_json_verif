@@ -375,8 +375,9 @@ variable {α : Type} {_ : FromJson α} {m : d.Node} {c' : Content}
 theorem Says.read_ok [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
     (hx : FromJson.read m = .ok x) : Means d.options c' x := FromJsonSpecBelow.reads_ok h hm hx
 
-theorem Says.read_exists [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) {x : α}
-    (hx : Means d.options c' x) : ∃ x : α, FromJson.read m = .ok x := FromJsonSpecBelow.reads_exists h hm ⟨x, hx⟩
+theorem Says.read_exists [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n))
+    (hp : d.PlainIntegers) {x : α} (hx : Means d.options c' x) : ∃ x : α, FromJson.read m = .ok x :=
+  FromJsonSpecBelow.reads_exists h hm hp ⟨x, hx⟩
 
 theorem Says.read_holds [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α] (h : m.Says c') (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)) (hn : d.IsValue m)
     {e : d.Error} (he : FromJson.read (α := α) m = .error e) : e.Holds := FromJsonErrorsBelow.read_error h hm hn he
@@ -432,13 +433,13 @@ theorem Items.ok [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α
   cases e
   exact ⟨cs, rfl, h1, c', h2, FromJsonSpecBelow.reads_ok h3 (h.inside i hi m₀) hx⟩
 
-theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) {x : α}
+theorem Items.exists_ [JsonMeans α] [FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) (hp : d.PlainIntegers) {x : α}
     (hx : MeansItem d.options c k i x) : ∃ x : α, FromJson.read (ms.getD i m₀) = .ok x := by
   obtain ⟨_, c', e, h2, h3⟩ := h.says i hi m₀
   obtain ⟨cs, rfl, _, c'', h4, h5⟩ := hx
   cases e
   cases h2.symm.trans h4
-  exact FromJsonSpecBelow.reads_exists h3 (h.inside i hi m₀) ⟨x, h5⟩
+  exact FromJsonSpecBelow.reads_exists h3 (h.inside i hi m₀) hp ⟨x, h5⟩
 
 theorem Items.holds [FromJsonErrorsBelow (Internal.Doc.Node.rest n) α] (h : Items n c k ms) (hi : i < k) (hn : d.IsValue n) {e : d.Error}
     (he : FromJson.read (α := α) (ms.getD i m₀) = .error e) : e.Holds := by
@@ -484,7 +485,7 @@ end Doc.Node
 /-- What an instance says about one node. -/
 structure ReadsRight (α : Type) [FromJson α] [JsonMeans α] {d : Doc} (n : d.Node) (c : Content) : Prop where
   ok : ∀ {x : α}, FromJson.read n = .ok x → Means d.options c x
-  exists_ : ∀ {x : α}, Means d.options c x → ∃ x : α, FromJson.read n = .ok x
+  exists_ : d.PlainIntegers → ∀ {x : α}, Means d.options c x → ∃ x : α, FromJson.read n = .ok x
 
 /-- To prove an instance for a node, it may be used for the nodes inside. -/
 theorem FromJsonSpecBelow.intro {b : Nat} {α : Type} [FromJson α] [JsonMeans α]
@@ -497,7 +498,7 @@ theorem FromJsonSpecBelow.intro {b : Nat} {α : Type} [FromJson α] [JsonMeans �
       intro hk
       have one {d : Doc} {n : d.Node} {c : Content} (h' : n.Says c) (hb : (Internal.Doc.Node.rest n) < k) : ReadsRight α n c :=
         h h' (by omega) (ih _ hb (by omega))
-      exact ⟨fun h' hb => (one h' hb).ok, fun h' hb ⟨_, hx⟩ => (one h' hb).exists_ hx, hm⟩
+      exact ⟨fun h' hb => (one h' hb).ok, fun h' hb hp ⟨_, hx⟩ => (one h' hb).exists_ hp hx, hm⟩
   exact key b (Nat.le_refl _)
 
 theorem FromJsonErrorsBelow.intro {b : Nat} {α : Type} [FromJson α] (h : ∀ {d : Doc} {n : d.Node} {c : Content},
@@ -523,7 +524,7 @@ theorem FromJsonSpecBelow.inside [JsonMeans α] (h : FromJsonSpecBelow (Internal
     show (if h : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n) then go m h else _) = _
     rw [dite_eq_left hm, hgo]
   @FromJsonSpecBelow.mk _ _ (Doc.Decode.inside n go) _ (fun h' hb x => by rw [e hb]; exact h.reads_ok h' hb)
-    (fun h' hb hx => by simp only [e hb]; exact h.reads_exists h' hb hx) hm.symm
+    (fun h' hb hp hx => by simp only [e hb]; exact h.reads_exists h' hb hp hx) hm.symm
 
 theorem FromJsonErrorsBelow.inside (h : FromJsonErrorsBelow (Internal.Doc.Node.rest n) α)
     (hgo : ∀ {d' : Doc} (m : d'.Node) (hm : (Internal.Doc.Node.rest m) < (Internal.Doc.Node.rest n)), go m hm = FromJson.read m) :

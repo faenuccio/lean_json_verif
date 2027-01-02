@@ -1014,7 +1014,7 @@ end Doc
 /-! ## Errors of the parser -/
 
 /-- The options that only say whether a byte order mark is skipped: `Doc.parseBytes` then accepts every JSON text. -/
-@[expose] def ReadOptions.accepting (o : ReadOptions) : ReadOptions := { skipBom := o.skipBom }
+@[expose] def ReadOptions.accepting (o : ReadOptions) : ReadOptions := { skipBom := o.skipBom, repeatedNames := .keepLast }
 
 namespace Doc
 

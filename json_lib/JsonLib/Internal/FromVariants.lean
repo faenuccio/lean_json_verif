@@ -153,7 +153,7 @@ theorem variantLaw {γ : Type} {plain tagged : Array String} {pk : Array γ} {bo
     obtain ⟨he, hje, -⟩ := string_end hs hj hie
     have k := decode_string (T := t.push (stringEntry (skipWs a i) ((stringEnd a (skipWs a i + 1) false / 2).toUSize)
       (stringEnd a (skipWs a i + 1) false))) (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) he hje
-    refine ⟨_, grows_scalar hj (by rw [k.1, byteKind, ite_eq_left hb0]) (by rw [k.1]; decide),
+    refine ⟨_, growsR_scalar hj (by rw [k.1, byteKind, ite_eq_left hb0]) (by rw [k.1]; decide),
       fun st => go_string rfl hj hb0 rfl rfl hie, fun d hd ho hh => ?_⟩
     have hent := holds_scalar hh
     have k' := decode_string (T := d.packed) (p := t.size) hent he hje
@@ -191,7 +191,7 @@ theorem variantLaw {γ : Type} {plain tagged : Array String} {pk : Array γ} {bo
     case isFalse => cases h
     next hc2 =>
     cases h
-    obtain ⟨y, hy, hgo⟩ := hname hk
+    obtain ⟨y, hy, hyent, hgo⟩ := hname hk
     have htu : tu.size = t.size + 1 := by
       have : ¬ (t.size + 1 < tu.size) := fun h' => by simp at hle; have := hskip (by simpa using h'); cases this
       simp at hle; omega
@@ -203,23 +203,33 @@ theorem variantLaw {γ : Type} {plain tagged : Array String} {pk : Array γ} {bo
     have hat2 : At a i t e1 false t1 :=
       .next hj hb1 (by omega) hk1 (fun st => by rw [hgo, hgo1])
     have hcl := close_closed hat2 hc2
-    refine ⟨_, hcl.grows, hcl.go, fun d hd ho hh => ?_⟩
     have hnd : tagged.toList.Nodup := by simpa [Doc.Node.distinctNames] using hdist
-    generalize hT : setRest t1 t.size (t1.size - t.size) = T at hcl hh
+    generalize hT : setRest t1 t.size (t1.size - t.size) = T at hcl
     have hTs : T.size = t1.size := by rw [← hT]; simp
     have hTe : ∀ q, q ≠ t.size → entryAt T q = entryAt t1 q := fun q hq => by rw [← hT, entryAt_setRest_ne hq]
-    have e0 : entryAt d.packed t.size = entryAt T t.size := hh.2 t.size (Nat.le_refl _) hcl.grows.lt
-    have hcode : (node d t.size).code = kObject := by
-      simp only [Doc.Node.code, node_slot, kindAt, e0]; have := hcl.kind; simp only [kindAt] at this; exact this
-    have hin : (node d t.size).entriesInside = T.size - (t.size + 1) := by
-      simp only [Doc.Node.entriesInside, node_slot, e0, hcl.rest]; omega
     have hy1 : entryAt t1 (t.size + 1) = y := by
       rw [hg1.keep _ (by simp; omega), entryAt_push, ite_eq_left htu.symm]
     have hsz2 : t.size + 1 + 1 + sizeAt T (t.size + 1 + 1) = T.size := by
       rw [sizeAt_congr (hTe _ (by omega)), hTs]
       have := hg1.size; simp only [Array.size_push, htu] at this; omega
+    have hyT : entryAt T (t.size + 1) = y := by rw [hTe _ (by omega), hy1]
     have hm : ReadMembers a tagged false T (t.size + 1) 0 [some k] :=
-      ⟨Nat.zero_le _, hk, by omega, fun d' hd' hp' => hy d' _ hd' (by rw [hp', hTe _ (by omega), hy1]), hsz2⟩
+      ⟨Nat.zero_le _, hk, by omega, ⟨fun d' hd' hp' => hy d' _ hd' (by rw [hp', hyT]), (hyent T _ hyT).2⟩, hsz2⟩
+    have hfr : o.repeatedNames = .reject → Fresh a (o.loneSurrogates == .replace) T t.size T.size := fun hr => by
+      have hlt := hcl.grows.lt
+      refine Fresh.head (fun _ => ?_) (Fresh.cons (by rw [(hyent T _ hyT).1]; decide) ?_)
+      · have hstop : stopAt T t.size = T.size := by simp only [stopAt, hcl.rest]; omega
+        rw [hstop]
+        exact ⟨Nat.le_refl _, members_fresh hnd hm fun x hx => by simp at hx⟩
+      · have f1 := (hg1.fresh hr).congr (t' := T) (Nat.le_refl _) (by omega) (fun q h1 _ => hTe q (by simp at h1; omega))
+        simp only [Array.size_push, htu] at f1
+        rw [hTs]; exact f1
+    refine ⟨_, ⟨hcl.grows, hfr⟩, hcl.go, fun d hd ho hh => ?_⟩
+    have e0 : entryAt d.packed t.size = entryAt T t.size := hh.2 t.size (Nat.le_refl _) hcl.grows.lt
+    have hcode : (node d t.size).code = kObject := by
+      simp only [Doc.Node.code, node_slot, kindAt, e0]; have := hcl.kind; simp only [kindAt] at this; exact this
+    have hin : (node d t.size).entriesInside = T.size - (t.size + 1) := by
+      simp only [Doc.Node.entriesInside, node_slot, e0, hcl.rest]; omega
     have hent := entries_members hd hh hnd hcode hin hm (unknown := some (Doc.Node.nameError plain tagged)) (fun h => by cases h)
     rw [slots_one hk] at hent
     obtain ⟨c1, c2, c3⟩ := countP_one hk (v := t.size + 1 + 1) (by omega)

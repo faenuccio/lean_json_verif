@@ -79,8 +79,8 @@ structure Server where
 #guard toJsonString ({ host := "a" } : Server) = "{\"host\":\"a\",\"port\":80,\"tags\":[]}"
 ```
 
-A field that is absent takes its default value; a field of type `Option` without a default becomes `none`; otherwise the
-absence is an error. Unknown members are ignored. Errors say where they are:
+A field that is absent takes its default value; a field of type `Option` becomes `none`; otherwise the absence is an
+error. A member whose name is of no field is an error too. Errors say where they are:
 
 ```lean
 /-- The text of an error. -/
@@ -95,7 +95,7 @@ def message {ε α : Type} [ToString ε] : Except ε α → String
 #guard message (fromString? Server "{\"host\": \"a\", }") = "line 1, column 15: expected a name, found '}'"
 ```
 
-`null` at a field with a default is an error, as the third example shows, not absence.
+`null` at a field with a default is an error, as the second example shows, not absence.
 
 Inductive types have the form that Lean's core library gives them. A type may be recursive.
 
@@ -109,17 +109,24 @@ inductive Shape where
 #guard toJsonString (Shape.group #[.dot, .circle 2]) = "{\"group\":{\"parts\":[\"dot\",{\"circle\":{\"radius\":2}}]}}"
 ```
 
-`@[json_strict]` makes an unknown member an error, and `@[json_names]` gives fields and constructors other names in JSON.
-`@[json_strict]` is inherited, like `@[json_names]`. Both must stand before `deriving`; a late one is an error.
+`@[json_names]` gives fields and constructors other names in JSON, and `@[json_skip_unknown]` lets a type skip the members
+whose names are of no field. Both are inherited, and both must stand before `deriving`; a late one is an error.
 One `json_names` has to give all names of a type: a second one is an error too. If two parents of a structure give a field
 different names, its own `json_names` has to name the field. A name that only one parent gives counts.
 
-As in Lean core, a question mark at the end of the name of a field is left out in JSON, and such a field is not written when it is
-`none`; here only if it has no default other than `none`, which the reader would take. An argument of a constructor keeps its question
-mark, `{"c": {"x?": null}}` for `c (x? : Option Nat)`, and is always written. A default `:= by …` is refused; `:= (by …)` is accepted.
+A field of type `Option α` is `none` if its member is absent, and `some x` if the member is there and is read as `x` of type
+`α`. So `null` is an error, unless `α` itself reads it: for `Option (Option Nat)` absence is `none` and `null` is `some none`.
+The writer leaves out a field that is `none` and writes `some x` as `x`, so that what it writes is read back. Such a field
+cannot have a default other than `none`, which the reader would never take; deriving refuses one. The same holds for an
+argument of a constructor with a name. `@[json_null_as_none]` on a type gives the form of Lean core: both `null` and absence
+are `none` (absence takes the default, if there is one), and `none` is written as `null`, except in a field with a question
+mark at the end of its name and no default other than `none`, which is left out. As in Lean core, a question mark at the end of the name of a
+field is left out in JSON. An argument of a constructor keeps its question mark: `{"c": {"x?": 1}}` for `c (x? : Option Nat)`.
+An `Option` elsewhere, in an array or as an argument without a name, is `null` for `none`. A default `:= by …` is refused;
+`:= (by …)` is accepted.
 
 ```lean
-@[json_strict, json_names kind => "type"]
+@[json_names kind => "type"]
 structure Item where
   kind : String
   size? : Option Nat
@@ -127,39 +134,38 @@ structure Item where
 
 #guard toJsonString ({ kind := "a", size? := none } : Item) = "{\"type\":\"a\"}"
 #guard message (fromString? Item "{\"type\": \"a\", \"Size\": 1}") = "line 1, column 15: unknown field \"Size\""
+#guard message (fromString? Item "{\"type\": \"a\", \"size\": null}") =
+  "line 1, column 23, at size: expected number, found null"
+
+@[json_null_as_none, json_skip_unknown]
+structure Loose where
+  size : Option Nat
+  deriving FromJson, ToJson
+
+#guard fromString? Loose "{\"size\": null, \"other\": 1}" matches .ok { size := none }
+#guard toJsonString ({ size := none } : Loose) = "{\"size\":null}"
 ```
 
-`@[json_strict]` does not pass to the types of fields: a misspelt name inside a field `child`
-is an error only if the type of `child` is strict too. A name given twice in one object is no error by default: the last one counts.
-`repeatedNames := .reject` makes it one (see [the options](#options-and-untrusted-input)).
-[`examples/Config.lean`](../examples/Config.lean) does both.
+Both attributes may also be given to a type of another module, with `attribute [json_skip_unknown] T`, before its instances are
+derived. `@[json_skip_unknown]` does not pass to the types of fields: each type decides for its own members. A name given twice in
+one object is an error by default, in every type; with `repeatedNames := .keepLast` the last one counts (see
+[the options](#options-and-untrusted-input)).
 
 ```lean
+@[json_skip_unknown]
 structure Child where
   port : Nat := 0
   deriving FromJson
 
-@[json_strict]
 structure Parent where
   child : Child
   deriving FromJson
 
 #guard fromString? Parent "{\"child\": {\"prot\": 9}}" matches .ok { child := { port := 0 } }
-#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" matches .ok { child := { port := 2 } }
-#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .reject }) =
-  "line 1, column 23: repeated name \"port\""
-
-@[json_strict]
-structure StrictChild where
-  port : Nat := 0
-  deriving FromJson
-
-@[json_strict]
-structure StrictParent where
-  child : StrictChild
-  deriving FromJson
-
-#guard message (fromString? StrictParent "{\"child\": {\"prot\": 9}}") = "line 1, column 12, at child: unknown field \"prot\""
+#guard message (fromString? Parent "{\"prot\": 9, \"child\": {}}") = "line 1, column 2: unknown field \"prot\""
+#guard message (fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}") = "line 1, column 23: repeated name \"port\""
+#guard fromString? Parent "{\"child\": {\"port\": 1, \"port\": 2}}" { repeatedNames := .keepLast } matches
+  .ok { child := { port := 2 } }
 ```
 
 An object whose names are data is read as a map:
@@ -178,13 +184,16 @@ number") are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 
 **Integers above 2^53.** JavaScript, and other programs that keep every number as a float, round them. So many programs write
 integers of 64 bits as strings, Lean core and the JSON format of Protocol Buffers among them. `UInt64` and `USize` are written
-as numbers here, and read from a number or from the string of its digits:
+as numbers here, and read from a number; with the option `digitStrings := true` also from the string of its digits:
 
 ```lean
 #guard toJsonString (18446744073709551615 : UInt64) = "18446744073709551615"
-#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]").toOption =
+#guard (fromString? (Array UInt64) "[18446744073709551615, 7]").toOption = some #[18446744073709551615, 7]
+-- the string of the digits, as core writes it, only with `digitStrings := true`
+#guard message (fromString? UInt64 "\"18446744073709551615\"") = "line 1, column 1: expected number, found string"
+#guard (fromString? (Array UInt64) "[18446744073709551615, \"18446744073709551615\"]" { digitStrings := true }).toOption =
   some #[18446744073709551615, 18446744073709551615]
-#guard message (fromString? UInt64 "\"18446744073709551616\"") = "line 1, column 1: not a value of type UInt64"
+#guard message (fromString? UInt64 "\"18446744073709551616\"" { digitStrings := true }) = "line 1, column 1: not a value of type UInt64"
 #guard message (fromString? UInt64 "\"007\"") = "line 1, column 1: expected number, found string"
 ```
 
@@ -228,14 +237,15 @@ where
     return s
 
 #guard onDoc "[1, 2, -5]" total matches .ok (-2)
-#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: not a value of type Int"
+#guard message (onDoc "[1, 2.5]" total) = "line 1, column 5, at [1]: expected an integer of type Int in plain digits (option integers)"
+#guard message (onDoc "[1, 2.5]" total { integers := .whole }) = "line 1, column 5, at [1]: not a value of type Int"
 
 /-- The names of the members whose value is an object. -/
 def sections (d : Doc) : Except String (Array String) := do
   let ms ← d.root.members?.mapError (toString ·.locate)
   return ms.filterMap fun (name, n) => if n.kind == .object then some name else none
 
-#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}, \"b\": {}}" sections matches .ok #["b", "c"]
+#guard onDoc "{\"b\": {}, \"a\": 1, \"c\": {}}" sections matches .ok #["b", "c"]
 ```
 
 To take one value at a path (strings for names, numbers for indices):
@@ -299,9 +309,9 @@ nearest binary64 float. Where that would change the value, as for the integer 90
 instead. So it takes exactly the numbers that are the shortest form of a float, and does not round. A program that turns
 every number into a float first would write 9007199254740992 for that integer; `write` writes it unchanged.
 
-The canonical text does not certify the text it came from. With the default options `{"a":true,"\u0061":false}` is read
-as `{"a":false}`, since the escape `\u0061` is `a` and the last member is kept. To canonicalize bytes received from others,
-read them strictly, and write the tree:
+The canonical text does not certify the text it came from. With `repeatedNames := .keepLast` `{"a":true,"\u0061":false}`
+is read as `{"a":false}`, since the escape `\u0061` is `a` and the last member is kept; the default options refuse it. To
+canonicalize bytes received from others, read them strictly, and write the tree:
 
 ```lean
 def canonicalize (input : ByteArray) : Except String String :=
@@ -336,34 +346,46 @@ differently; `writeCanonical` sorts the names. `find?` returns `none` where ther
 `int?` take `maxZeros` as a second argument. In `mergePatch`, a patch that is no object replaces the target. The result has the
 members of the target in their order, each merged member in its place, and then the new names in the order of the patch
 (this is the function of RFC 7396 exactly, `merge_patch_rfc7396`); the time is linear in the sizes of target and patch.
-`fromJson?` reads typed data from a tree and `toJson` makes a tree of them.
+`fromJson?` reads typed data from a tree and `toJson` makes a tree of them. A tree keeps each number by its value and not by
+its form, so `fromJson?` reads its integers by value, as with `integers := .whole`, with the limit `maxZeros` as its last
+argument; strings of digits are not read as `UInt64` or `USize`.
 
 ```lean
 #guard (json% {a: 1, b: {c: 2, d: 3}}).mergePatch (json% {b: {c: null}, e: [true]}) == json% {a: 1, b: {d: 3}, e: [true]}
 #guard (json% {port: 8080}).get? "port" >>= (·.nat?) == some 8080
 ```
 
-`write` takes `WriteOptions`: `layout := .indent 4`, and `asciiOnly := true` for `\u` escapes instead of characters beyond ASCII.
-So does `toJsonString x o`, for typed data; with options other than the default it writes through the tree.
-`writeBytes` gives bytes, `writeTo` writes to a stream.
+`write` takes `WriteOptions`. So does `toJsonString x o`, for typed data; with options other than the default it writes through
+the tree. `writeBytes` gives bytes, `writeTo` writes to a stream.
+
+| Option | Default | Others |
+|---|---|---|
+| `layout` | `compact`: no whitespace | `indent w`: each element and member on a line of its own, `w` spaces further in |
+| `asciiOnly` | `false`: characters as they are | `true`: from U+0080 on as `\u` escapes |
+| `maxZeros` | 5000, as `ReadOptions.maxZeros`: an integer in plain digits with up to 5000 zeros at its end, else with an exponent | `none`: always in plain digits; `some z`: up to `z` zeros |
 
 ### Options and untrusted input
 
 | Option | Default | Others |
 |---|---|---|
-| `repeatedNames` | `keepLast`: the last counts | `keepFirst`; `reject`: error; `keepAll`: error when the name is looked up |
+| `repeatedNames` | `reject`: error | `keepLast`: the last counts; `keepFirst`; `keepAll`: error when the name is looked up |
 | `loneSurrogates`, as in `"\ud800"` | `onAccess`: error when that string is asked for | `reject`: error; `replace`: by U+FFFD |
 | `limits` | none | `maxBytes`, `maxDepth`, `maxDigits`, `maxStringLength` |
-| `maxZeros` | 5000 | the most zeros that a conversion to an integer writes out; `none`: no limit (see below) |
+| `integers` | `plain`: an integer only in plain digits, `-?(0\|[1-9][0-9]*)`, not `-0` | `whole`: every number whose value is an integer |
+| `maxZeros` | 5000 | with `integers := .whole`, the most zeros that a conversion to an integer writes out; `none`: no limit but 2^32 - 1 (see below) |
+| `digitStrings` | `false`: `UInt64` and `USize` only from a number | `true`: also from the string of its digits, such as `"18446744073709551615"` |
 | `skipBom` | `false`: a byte order mark is an error | `true` |
 
-A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`.
+A tree cannot hold repeated names or lone surrogates, so for `Json.parse` `keepAll` and `onAccess` mean `reject`. Of the two errors,
+the one earlier in the text is reported, with one exception: under `repeatedNames := .reject` and `loneSurrogates := .onAccess`,
+both defaults, a repeated name is found while the text is read, and a lone surrogate only when the tree is built, so a repeated name
+is reported before a lone surrogate that stands before it.
 
 ```lean
 def careful : ReadOptions where
-  repeatedNames := .reject
   loneSurrogates := .reject
   limits := { maxBytes := some 1_000_000, maxDepth := some 64 }
+  integers := .whole
   maxZeros := some 100
 
 #guard message (Json.parse "{\"a\": 1, \"a\": 2}" careful) = "line 1, column 10: repeated name \"a\""
@@ -417,7 +439,9 @@ that of reading the file, in bytes for each byte of a text of 40 MB (measured on
 | records of 48 bytes (`{"id":…,"name":…,"tags":[…]}`) | 1.5 | 3.0 |
 
 **Numbers.** Reading a text is harmless: a number is kept exactly as a `JsonNumber`, a coefficient and an exponent, and
-`JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. A conversion to
+`JsonNumber`, `Float` and the integers of fixed size take time that grows with the length of the text only. By default
+(`integers := .plain`) an integer is read only from plain digits, and nothing is written out: `1e3`, `1.0` and `-0` are refused with
+the error `notPlainInteger`, whatever the type (`node_integer_plain`). With `integers := .whole` a conversion to
 `Int` or `Nat` writes out the zeros of the exponent, and the option `maxZeros` limits how many: by default 5000, more than
 the 4300 digits to which Python limits the conversion of a text to `int`. It counts in every conversion from a text or a
 document, `int?`, `nat?`, `decode?` and `fromString?` included; for a tree the last argument of `fromJson?`, `Json.int?` and
@@ -452,13 +476,13 @@ documents, such as lines, subtract the `zeros` of each from what is left.
 ```lean
 #guard message (fromStringWithin? (Array Int) "[1e5000, 1e5000, 1e5000]" 10000) =
   "line 1, column 18, at [2]: the numbers up to here would need more than 10000 zeros after their digits in all (budget)"
-#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000).toOption.map (·.size) = some 2
+#guard (fromStringWithin? (Array Int) "[1e5000, 1e5000]" 10000 { integers := .whole }).toOption.map (·.size) = some 2
 ```
 
-`maxZeros := none` is no limit, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
-400 MB (more is needed while it is computed), larger exponents exhaust the memory, and an exponent of 2^32 or more on a
-coefficient other than 0, as in `1e5000000000`, makes `Nat.pow` panic, which cannot be caught and ends the program. No error
-can be returned instead: the theorems say that without a limit every integer is converted. For larger numbers keep the
+`maxZeros := none` is no limit but one, for texts that are trusted: then `1e1000000000`, 12 characters, becomes an integer of about
+400 MB (more is needed while it is computed), and larger exponents exhaust the memory. More than 2^32 - 1 zeros, as in
+`1e5000000000`, are refused with `tooManyZeros` in any case, since `Nat.pow` would panic, which cannot be caught and ends the
+program. For larger numbers keep the
 `JsonNumber`: it is compared, hashed and written exactly, without its zeros being written out; `isInteger` says whether it is
 an integer, and `integerDigits` how many digits it would have. For a single number `toIntUpTo?`, `toNatUpTo?`, `toRatUpTo?`
 and `toLeanUpTo?` take the limit, and `toInt?`, `toNat?`, `toRat` and `toLean` have none. There is no conversion to `Rat` from
@@ -466,9 +490,12 @@ a text.
 
 `-0` and `-0.0` are read as the float 0.0, because as numbers they are 0. `-1e-400` is not 0 and is rounded to -0.0.
 
-`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more than 20
-zeros at the end (`1.2e21` is `1200000000000000000000`, `1.2e22` is `1.2e+22`) or its absolute value is below 10^-6 with more
-than six places (`1e-7`, `-1e-7`). A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
+`write` puts a number in a form that depends on its value only: all its digits, with no exponent, unless that takes more zeros
+at the end than the option `maxZeros` of `WriteOptions` allows (by default 5000, as `maxZeros` of `ReadOptions`: `1.2e21` is
+`1200000000000000000000`, `1e5001` is `1e+5001`) or its absolute value is below 10^-6 with more than six places (`1e-7`, `-1e-7`).
+With `maxZeros := none` in `WriteOptions` an integer is always written in plain digits, with `some 0` never with zeros at the end (`1000` is
+`1e+3`), and `some 20` is the rule of the earlier versions. So an integer written with the default is read back by the default
+reader, in plain digits, whenever it has at most 5000 zeros at its end. A number whose value is 0, as `0e5`, `-0` or `0.0e-30`, is written `0`. `writeCanonical`
 follows ECMAScript instead, which writes an exponent from 10^21 on (`1.2e+21`).
 
 ### Streams
@@ -627,9 +654,16 @@ What changes on the wire, and in your files:
 
 * `UInt64` and `USize`: Lean core writes them as strings and reads only strings. Here they are written as numbers, which core does
   not read; numbers and strings are both read.
-* A field `a? : Option Nat := some 7`: Lean core leaves it out when it is `none`, and reads an absent field as `none`. Here `none` is
-  written as `null`, and an absent field takes its default, so a field that core left out for `none` is read as `some 7`, without an
-  error.
+* Unknown members: Lean core ignores them; here they are errors, unless the type has `@[json_skip_unknown]`.
+* Repeated names: Lean core keeps the last member of a name; here a repeated name is an error, unless the options say
+  `repeatedNames := .keepLast`.
+* A field or named argument of a type `Option`: Lean core writes `none` as `null`, except in a field with a question mark at
+  the end of its name, which it leaves out, and reads both `null` and absence as `none`. Here `none` is left out and `null` is
+  an error, unless the type has `@[json_null_as_none]`, which gives the form of core. Core reads what is written here for a
+  field, but not for an argument of a constructor, which it needs to be there.
+* With `@[json_null_as_none]`, a field `a? : Option Nat := some 7`: Lean core leaves it out when it is `none`, and reads an
+  absent field as `none`. Here `none` is written as `null`, and an absent field takes its default, so a field that core left
+  out for `none` is read as `some 7`, without an error. Without the attribute such a default is refused.
 * An instance made by `.ofLean` (below) writes and reads as Lean core does, `UInt64` included.
 * Where both `Lean` and `JsonLib` are open, write `deriving JsonLib.FromJson, JsonLib.ToJson`.
 
@@ -647,8 +681,9 @@ instance : FromJson Old := .ofLean
 #guard (Json.ofLean (json% {"b": 1.0, "a": 2}).toLean).write = "{\"a\":2,\"b\":1}"
 ```
 
-Apart from the differences above, deriving gives the form of Lean core, and reads what core writes as the same datum. `some none`, for
-`Option (Option α)`, is written as `null` by both libraries, and both read `none`. Lean core writes a float with six decimals,
+Apart from the differences above, deriving with `@[json_null_as_none]` gives the form of Lean core, and reads what core writes
+as the same datum. `some none`, for `Option (Option α)`, is then written as `null` by both libraries, and both read `none`;
+without the attribute a field of this type is left out for `none`, and `null` is `some none`, so that it comes back. Lean core writes a float with six decimals,
 so the digits after them are lost there.
 
 The value stays the same. Lost are the order of the members, since an object of `Lean.Json` is a map, and the form of the
@@ -683,7 +718,9 @@ that always gives up, so that its text is read by way of the index, as before. T
 and derived types with alternatives that are not recursive; a constructor with several arguments without names is read by way of the
 index. An object whose members, unknown ones aside, are not in the order in which the fields are read, or have
 names with escapes, is read by way of the index; that order is the one of the declaration, except that a field whose default depends
-on later fields comes after them.
+on later fields comes after them. Under `repeatedNames := .reject`, the default, an unknown member in a type with
+`@[json_skip_unknown]` sends the object by way of the index too, since a member that is skipped could repeat a name; this
+reader shows, where it gives a value, that no object in the text has a repeated name.
 An instance made from one of these with another `read`, `{ inst with read := … }`, needs `fromText := Internal.FromText.giveUp`
 too, since the reader of `inst` agrees with the old `read` only; without it Lean refuses the instance.
 
@@ -695,7 +732,8 @@ text, without the index. A reader is written in continuation-passing style from 
 readers of values such as `natAt`, `intAt` and `natsAt` and, from `JsonLib.Internal` (so with `open JsonLib.Internal`),
 `stringFromText` and `boolFromText`; `line` runs it on one line of a larger text. The cursor gives up (`none`) on anything
 outside the shape it expects: another order of members, an unknown member, a name with an escape, a number with a fraction or
-exponent where `natAt` or `intAt` stands, and options that ask for more than it checks (`line` tests `fits`). The caller then
+exponent where `natAt` or `intAt` stands, and options that ask for more than it checks (`line` tests `fits`), among them the
+default `repeatedNames := .reject`: a caller of the cursor passes another choice, such as `.keepLast`. The caller then
 reads that line in the ordinary way, with `Doc.parseBytes` and a decoder, which is also the answer for every error. The flag
 `first` of `field` and `optField` must be `true` exactly for the first member of an object: elsewhere it skips the check of
 the comma. An example with tests is `JsonLibVerif/ExampleCursor.lean`.
@@ -723,18 +761,20 @@ deriving instance FromJsonSpec, FromJsonErrors, LawfulJson for Server
 theorem server_read {s : String} {x : Server} (h : fromString? Server s = .ok x) :
     ∃ c, JsonSpec.JsonText s.toList c ∧ Means {} c x := fromString?_ok h
 
-/-- What was written is read back, without a limit on zeros. With the default limit the port has to have at most 5000
-zeros at its end (`fromString?_toJsonString_default`). -/
-theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Server (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (by simp) hs
+/-- What was written is read back, with the default options, which read integers in plain digits whatever their size. The
+condition `hw`: each number of the tree has at most 5000 zeros at its end, so that the writer puts its integers in plain digits. -/
+theorem server_back (x : Server) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Server (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp) hs hw
 ```
 
 * `FromJsonSpec`: the reader returns exactly what is right for the text. What that is, `Means`, is defined from the fields, as
   `Server.Right` (printed below). `FromJsonErrors`: the kinds of its errors are true.
-* `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read,
-  and `none` is no limit. `simp` knows what `Ok` is for the types of the library and for derived types. For most types it does
-  not depend on `z`; for `Int` and `Nat` with the default limit, `some 5000`, it says that the number has at most 5000 zeros at
-  its end, so a type with such fields is shown to come back for all data only without a limit, as `server_back` does.
+* `LawfulJson`: what is written comes back, for data with `Ok z x`, where `z` is the limit on zeros with which they are read
+  (`ReadOptions.zerosAllowed`: `none` with the default `integers := .plain`, which reads integers whatever their size, and the
+  limit of `maxZeros` with `.whole`). `simp` knows what `Ok` is for the types of the library and for derived types. For most
+  types it does not depend on `z`; for `Int` and `Nat` with a limit `some z` it says that the number has at most `z` zeros at
+  its end, so with the default options a type with such fields comes back for all data, as `server_back` shows.
 
 `fromString?_ok` holds for all options `o`, with `o.textIn s` in place of `s.toList`: the characters of `s`, without a byte order mark
 at the beginning if `o` skips it.
@@ -743,13 +783,16 @@ at the beginning if `o` skips it.
 /--
 info: def Guide.Server.Right : ReadOptions → JsonSpec.Content → Server → Prop :=
 fun o c x =>
-  MeansField o c "host" absent x.host ∧ MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
+  o.Only c #["host", "port", "tags"] ∧
+    MeansField o c "host" absent x.host ∧
+      MeansField o c "port" (some 80) x.port ∧ MeansField o c "tags" (some #[]) x.tags
 -/
 #guard_msgs in
 #print Server.Right
 ```
 
-The third argument of `MeansField` is the value for an absent member. If the type stands in a `module`, derive in a section with
+`o.Only c names` says that `c` is an object with no member of another name; a type with `@[json_skip_unknown]` leaves it
+out. The third argument of `MeansField` is the value for an absent member. If the type stands in a `module`, derive in a section with
 `@[expose]`; otherwise other modules see the name `Server.Right`, but not what it says.
 
 **Read what `Ok` says for your type.** It is part of the statement: with an instance of `JsonOk` written by hand that is
@@ -767,8 +810,9 @@ structure Pixel where
   deriving FromJson, ToJson, LawfulJson
 
 /-- A float comes back unless it is `-0.0`. -/
-theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs
+theorem pixel_back (x : Pixel) (h : x.level ≠ -0.0) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Pixel (toJsonString x) = .ok x := fromString?_toJsonString_default x (by simp [h]) hs hw
 
 /-- If `simp` does not close a part, the cases are distinguished by hand. -/
 example (x : Pixel) (h : x.level ≠ -0.0) : Ok none x := by
@@ -788,12 +832,14 @@ theorem shape_ok : ∀ x : Shape, Ok none x
     exact fun x _ => shape_ok x
 
 /-- The same for a recursive type, where `Ok` needs an induction. -/
-theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size) :
-    fromString? Shape (toJsonString x) { maxZeros := none } = .ok x := fromString?_toJsonString_unlimited x (shape_ok x) hs
+theorem shape_back (x : Shape) (hs : (toJsonString x).utf8ByteSize < USize.size)
+    (hw : (toJson x).ZerosWithin (some 5000)) :
+    fromString? Shape (toJsonString x) = .ok x := fromString?_toJsonString_default x (shape_ok x) hs hw
 ```
 
-`deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)`, where both kinds of nothing are
-`null`; maps, which come back with the same members but maybe as another tree; and `Json`, where the order of members may
+`deriving LawfulJson` refuses types with parts that may not come back: `Option (Option α)` in an array, an argument without a
+name or a type with `@[json_null_as_none]`, where both kinds of nothing are `null` (a field of a derived type without the
+attribute comes back, since `none` is left out); maps, which come back with the same members but maybe as another tree; and `Json`, where the order of members may
 change.
 
 ## Public names
@@ -812,7 +858,7 @@ and the change shows in the diff of the pull request.
 
 | | |
 |---|---|
-| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_strict]` |
+| Typed data | `FromJson` (`read`, `onMissing`), `ToJson` (`toJson`, `append`, `append_eq`), `fromString?`, `fromBytes?`, `fromSlice?`, `fromJson?`, `toJsonString`; `deriving FromJson, ToJson`, `@[json_names]`, `@[json_skip_unknown]`, `@[json_null_as_none]` |
 | Documents | `Doc` (`bytes`, `options`), `Doc.parse`, `Doc.parseBytes`, `Doc.parseStream`, `Doc.root`, `Doc.node?`, `Doc.decode?` |
 | Nodes, `Doc.Node` | `entry`, `kind`, `isNull`, `bool?`, `str?`, `units?`, `num?`, `int?`, `nat?`, `float?`, `elems?`, `foldElems`, `for x in n`, `at?`, `members?`, `allMembers?`, `foldMembers`, `get?`, `find?`, `lookup?`, `decodeAt?`, `decode?`, `size`, `isString`, `source`, `position`, `toJson`; for readers by hand `field`, `fail`, `wrongType` |
 | Results | `Doc.Decode`, `Doc.Error` (`node`, `kind`), `Doc.Error.locate` |
@@ -912,9 +958,10 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
 
 * `Doc.parse_conforms`, `Json.parse_conforms`: whatever the options, `Doc.parseBytes` and `Json.parseBytes` are conforming
   JSON parsers in the sense of the specification. With the default options `Doc.parseBytes` accepts exactly the
-  JSON texts shorter than `USize.size` bytes, and the document says what the text says, repeated names and lone
-  surrogates included. `Json.parseBytes` returns the value of the text under the policy that the options name; by
-  default the last of repeated names wins, and a lone surrogate is an error.
+  JSON texts shorter than `USize.size` bytes in which no name is repeated in an object (`doc_accepts`), and with
+  `repeatedNames := .keepAll` all of them (`doc_accepts_all`); the document says what the text says, lone surrogates
+  included. `Json.parseBytes` returns the value of the text under the policy that the options name; by default a
+  repeated name and a lone surrogate are errors.
 * The options are declared in the terms of the specification (`Doc.declaration`, `Json.declaration`): limits,
   `reject`, `replace`, `skipBom`. `Doc.parse_enforces`, `Json.parse_enforces`: what is over a limit is refused.
   The declarations do not say too little. If the limits admit two short texts (`ReadOptions.AdmitsShort`), no other treatment and no other choice on the byte order mark describes what the
@@ -972,11 +1019,12 @@ No `sorry`; the axioms are `propext`, `Classical.choice`, `Quot.sound`.
   `Json.parse_exists` hold for all options. The text is `o.textIn s`.
 * `fromJson?_ok`, `fromJson?_exists`: the same for a tree, by its value. `fromJson?_toJson`: what `toJson` gives is read
   back, for the types with `LawfulJson`. The last two hold for trees whose text is shorter than `USize.size` bytes. Errors of `fromJson?` have no position (`fromJson?_pos`).
-* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is ignored, or
-  refused with `@[json_strict]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
+* Derived readers: a field `shape?` is the member `"shape"`, as in Lean's core library; a member `"shape?"` is refused, or
+  ignored with `@[json_skip_unknown]`. Two fields `a` and `a?` are refused. An argument `x?` of a constructor is the member `"x?"`. `deriving FromJsonSpec` defines what is right for the type, `T.Right`, and proves that the derived
   reader does it; `deriving FromJsonErrors` proves that its errors are true. What is right for a structure is the
-  conjunction of `MeansField` over its fields, and with `@[json_strict]` also that there are no other members
-  (`ReadOptions.Only`); for an inductive type there is one case for each constructor. The proofs are made anew for each
+  conjunction of `MeansField` over its fields and, without `@[json_skip_unknown]`, that there are no other members
+  (`ReadOptions.Only`). A field of a type `Option α` is read as `Internal.OptionField α`, which is `none` for an absent
+  member and reads the type `α` for a member that is there; with `@[json_null_as_none]` it is read as `Option α`; for an inductive type there is one case for each constructor. The proofs are made anew for each
   type, so deriving can fail, but it cannot prove something false. `JsonLibVerif/ExampleReader.lean` shows what is
   generated, and the same for a reader written by hand with `field`; `ExampleTypes.lean` has types of all kinds.
 * Line and column (`position_text`): one plus the number of line feeds before the offset, and one plus the number of

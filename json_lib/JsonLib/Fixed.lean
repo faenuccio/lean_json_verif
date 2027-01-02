@@ -14,18 +14,19 @@ public meta import JsonLib.Internal.Tag
 
 namespace JsonLib
 
-/-- An integer in the range `0 ≤ i < 2^bits`, or if `signed` in the range `-2^bits ≤ i < 2^bits`. -/
+/-- An integer in the range `0 ≤ i < 2^bits`, or if `signed` in the range `-2^bits ≤ i < 2^bits`, written as the option `integers`
+says. -/
 @[json_internal] def Doc.Node.intOfBits? {d : Doc} (n : d.Node) (bits : Nat) (signed : Bool) (type : String) : Except d.Error Int :=
-  match n.num? with
+  match n.intNum? type with
   | .error e => .error e
   | .ok x =>
     match (Internal.JsonNumber.toIntOfBits? x) bits with
     | some i => if signed ∨ 0 ≤ i then .ok i else n.fail (.outOfRange type)
     | none => n.fail (.outOfRange type)
 
-/-- A natural number below `2^bits`. -/
+/-- A natural number below `2^bits`, written as the option `integers` says. -/
 @[json_internal] def Doc.Node.natOfBits? {d : Doc} (n : d.Node) (bits : Nat) (type : String) : Except d.Error Nat :=
-  match n.num? with
+  match n.intNum? type with
   | .error e => .error e
   | .ok x => match (Internal.JsonNumber.toNatOfBits? x) bits with
     | some k => .ok k
@@ -49,6 +50,9 @@ instance : ToJson Int8 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.t
 instance : ToJson Int16 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
 instance : ToJson Int32 := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
 instance : ToJson ISize := ⟨fun n => toJson n.toInt, fun n => ToJson.append n.toInt, fun _ => ToJson.append_eq _⟩
+
+/-- Internal, not part of the interface, and may change: as `Option α`. A derived writer leaves a field of such a type out for `none`. -/
+instance {α : Type} [ToJson α] : ToJson (Internal.OptionField α) := inferInstanceAs (ToJson (Option α))
 
 instance : FromJson Unit where
   read n := match n.allMembers? with

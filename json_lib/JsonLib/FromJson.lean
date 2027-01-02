@@ -125,16 +125,23 @@ not below, and is not computed. -/
       | some k => if Internal.belowPow2 k bits then some (ofNat k) else none
       | none => none                                              -- does not occur
 
-/-- Why the value is neither a number of the type nor the string of its digits: it is out of range, or neither a number nor such a string.
-In the second case the error says that a number is expected, since that is usual. -/
+/-- Why the value is neither a number of the type nor the string of its digits: it is out of range, it is a number not in plain
+digits (with `integers := .plain`), or it is neither a number nor such a string. In the last case the error says that a number
+is expected, since that is usual. -/
 @[json_internal] def notNat (n : d.Node) (type : String) : DecodeError.Kind :=
-  if n.code = Internal.kNumber ∨ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
+  if n.code = Internal.kNumber then
+    if d.options.integers = .whole ∨ Internal.plainAt d.bytes n.start.toUSize n.endOf.toUSize then .outOfRange type
+    else .notPlainInteger type
+  else if d.options.digitStrings ∧ n.numeral?.isSome then .outOfRange type else .wrongType "number" n.kind
 
-/-- A natural number below `2^bits`, as a number or as the string of its digits, with the conversions from both to the type `α`. Both
-give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a second box for each `UInt64`. -/
+/-- A natural number below `2^bits`, as a number or, with `digitStrings := true`, as the string of its digits, with the conversions
+from both to the type `α`. Both give an `Option` to the same `match`: with a `match` for each, a compiled loop would allocate a
+second box for each `UInt64`. -/
 @[json_internal, inline] def natOrDigits? {α : Type} (n : d.Node) (bits : Nat) (type : String) (ofNumber? : JsonNumber → Option α)
     (ofNat : Nat → α) : Except d.Error α :=
-  match (match n.num? with | .ok y => ofNumber? y | .error _ => n.natInString? bits ofNat) with
+  match (match n.intNum? type with
+    | .ok y => ofNumber? y
+    | .error _ => if d.options.digitStrings then n.natInString? bits ofNat else none) with
   | some x => .ok x
   | none => n.fail (n.notNat type)
 
@@ -175,11 +182,11 @@ namespace Doc.Node
 
 variable {d : Doc}
 
-/-- A number, or the string of its digits, see the instance. -/
+/-- A number, or with `digitStrings := true` the string of its digits, see the instance. -/
 @[json_internal, inline] def uint64? (n : d.Node) : Except d.Error UInt64 := n.natOrDigits? 64 "UInt64" (·.toUInt64?) .ofNat
 /-- Internal, not part of the interface, and may change: the `Int64` that a number stands for, for the instance. -/
 @[json_internal, inline] def int64? (n : d.Node) : Except d.Error Int64 :=
-  match n.num? with
+  match n.intNum? "Int64" with
   | .ok x => match x.toInt64? with | some x => .ok x | none => n.fail (.outOfRange "Int64")
   | .error e => .error e
 
@@ -191,12 +198,31 @@ variable {d : Doc}
 @[json_internal, noinline] def int64Slow? (n : d.Node) : Except d.Error Int64 := n.int64?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `uint64?`. -/
 @[json_internal, inline] def uint64Fast? (n : d.Node) : Except d.Error UInt64 :=
-  let w := n.word
+  let w := n.intWord
   if w < 0x8000000000000000 then .ok w else n.uint64Slow?
 /-- Internal, not part of the interface, and may change: what the compiled program runs for `int64?`. -/
 @[json_internal, inline] def int64Fast? (n : d.Node) : Except d.Error Int64 :=
-  let w := n.word
+  let w := n.intWord
   if w = Internal.noWord then n.int64Slow? else .ok w.toInt64
+
+/-- A word that the readers of integers use is that of the number that they read. -/
+@[json_internal] theorem intWord_eq {n : d.Node} (h : n.intWord ≠ Internal.noWord) :
+    ∃ x, (∀ t, n.intNum? t = .ok x) ∧ Internal.wordOf x.neg x.coeff x.exp = n.intWord := by
+  unfold intWord at h ⊢
+  by_cases hw : d.options.integers = .whole
+  · simp only [hw, ite_true] at h ⊢
+    obtain ⟨x, h1, h2⟩ := word_eq h
+    exact ⟨x, fun t => by rw [intNum?_whole hw, h1], h2⟩
+  · simp only [hw, ite_false] at h ⊢
+    unfold plainWord at h ⊢
+    split at h
+    · next hk =>
+      obtain ⟨hp, hwd⟩ := Internal.plainWordAt_spec h
+      refine ⟨Internal.number d.bytes n.start.toUSize n.endOf.toUSize, fun t => ?_, ?_⟩
+      · unfold intNum?
+        rw [ite_eq_left hk, ite_eq_left (.inr hp)]
+      · rw [ite_eq_left hk, ← hwd]; rfl
+    · exact absurd rfl h
 
 @[json_internal, csimp] theorem uint64?_fast : @uint64? = @uint64Fast? := by
   funext d n
@@ -204,7 +230,7 @@ variable {d : Doc}
   simp only
   split
   · next h =>
-    obtain ⟨x, h1, h2⟩ := word_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
+    obtain ⟨x, h1, h2⟩ := intWord_eq (n := n) fun e => by rw [e] at h; exact absurd h (by decide)
     simp only [uint64?, natOrDigits?, h1, Internal.toUInt64?_word h2 h]
   · rfl
 
@@ -215,13 +241,14 @@ variable {d : Doc}
   split
   · rfl
   · next h =>
-    obtain ⟨x, h1, h2⟩ := word_eq h
+    obtain ⟨x, h1, h2⟩ := intWord_eq h
     simp only [int64?, h1, Internal.toInt64?_word h2 h]
 
 end Doc.Node
 
-/-- A number, or the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings,
-since JavaScript rounds numbers above 2^53. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
+/-- A number in plain digits, as `18446744073709551615`; with `integers := .whole`, any number of the range. With
+`digitStrings := true` also the string of its digits, such as `"18446744073709551615"`: many programs write integers of this size as strings, since JavaScript rounds numbers
+above 2^53, and Lean's own `Lean.ToJson` does so. The accessors `num?` and `nat?` take only numbers, and `toJson` gives a number. -/
 @[always_inline] instance : FromJson UInt64 := ⟨fun n => n.uint64?, none⟩
 
 @[always_inline] instance : FromJson Int64 := ⟨fun n => n.int64?, none⟩
@@ -263,6 +290,21 @@ theorem Internal.readArray_eq {α : Type} [FromJson α] {d : Doc} (n : d.Node) (
     Internal.optionFromText_law (FromJson.fromText (α := α)).law (fun n h => by simp only [h, ite_true])
       (fun n x h hx => by simp only [h, hx]; rfl),
     Internal.optionFromText_local (FromJson.fromText (α := α)).loc⟩
+
+/-- Internal, not part of the interface, and may change: the type with which a derived reader reads a field of the type `Option α`
+(`JsonLib.Deriving`): an absent member is `none`, and a member that is present is read as `α`, so that `null` is an error unless
+`α` reads it. The same data as `Option α`, with other instances. -/
+def Internal.OptionField (α : Type u) : Type u := Option α
+
+/-- Internal, not part of the interface, and may change: the value as an `Option α`, which it is. -/
+@[reducible] def Internal.OptionField.get {α : Type u} (x : Internal.OptionField α) : Option α := x
+
+@[always_inline] instance {α : Type} [FromJson α] : FromJson (Internal.OptionField α) where
+  read n := match FromJson.read (α := α) n with | .ok x => .ok (some x) | .error e => .error e
+  onMissing := some none
+  fromText := ⟨(FromJson.fromText (α := α)).text.map (fun x => (some x : Option α)),
+    Internal.TextLaw.map (FromJson.fromText (α := α)).law _ (fun n x h => by simp only [h]),
+    Internal.map_local (FromJson.fromText (α := α)).loc _⟩
 
 /-- An array of two. -/
 @[always_inline] instance {α β : Type} [FromJson α] [FromJson β] : FromJson (α × β) where
@@ -325,10 +367,11 @@ def Doc.Node.decodeWithin? {d : Doc} (n : d.Node) (α : Type) [FromJson α] (bud
 /-- Decode typed data from UTF-8 JSON bytes. Returns a parse error for refused input or a decode error for a value
 the target decoder cannot read.
 
-`ReadOptions.maxZeros` limits the zeros appended per `Int` or `Nat` conversion. Keep a limit if you don't control the
-input. With `maxZeros := none`, converting `1e1000000000` creates an integer of about 400 MB. Larger exponents can
-exhaust memory or terminate the program. Use `fromBytesWithin?` to check the total zero expansion in input numbers
-before decoding. -/
+By default (`ReadOptions.integers := .plain`) an integer is read only from plain digits, `-?(0|[1-9][0-9]*)` without `-0`, and
+never expanded from an exponent. With `integers := .whole`, `ReadOptions.maxZeros` limits the zeros appended per `Int` or `Nat`
+conversion. Keep a limit if you don't control the input. With `maxZeros := none`, converting `1e1000000000` creates an integer of
+about 400 MB; more than `2^32 - 1` zeros are refused in any case. Use `fromBytesWithin?` to check the total zero expansion in
+input numbers before decoding. -/
 def fromBytes? (α : Type) [FromJson α] (input : ByteArray) (o : ReadOptions := {}) :
     Except ReadError α :=
   match Doc.parseBytes input o with
@@ -354,10 +397,10 @@ def Internal.endsLike (a : @& ByteArray) : Bool :=
   else true
 
 /-- Internal, not part of the interface, and may change: `fromBytes?`, as it is compiled. Where the options allow it
-(`Internal.directFits`) and the end of the text fits (`Internal.endsLike`), the reader from the text of the instance runs first;
+(`Internal.textFits`: no limits, lone surrogates not refused, no byte order mark to skip; repeated names may be refused) and the end of the text fits (`Internal.endsLike`), the reader from the text of the instance runs first;
 where it does not read the whole text, the text is read by way of the index, which also gives every error. -/
 def Internal.fromBytesFast? (α : Type) [inst : FromJson α] (input : ByteArray) (o : ReadOptions := {}) : Except ReadError α :=
-  if Internal.directFits input o && Internal.endsLike input then
+  if Internal.textFits input o && Internal.endsLike input then
     match inst.fromText.text o input 0 with
     | .ok x e => if Internal.skipWs input e < input.usize then fromBytes? α input o else .ok x
     | .fail => fromBytes? α input o
@@ -387,22 +430,22 @@ def fromSlice? (α : Type) [FromJson α] (input : ByteArray) (start stop : Nat) 
   fromBytes? α (input.extract start stop) o
 
 /-- Internal, not part of the interface, and may change: the options and the part of `input` from `start` to `stop` for which
-the reader from the text runs in place: those of `Internal.directFits`, with no byte order mark to skip. -/
+the reader from the text runs in place: those of `Internal.textFits`, with no byte order mark to skip. Repeated names may be
+refused, since where the reader gives a value, no object in it has a repeated name. -/
 @[inline] def Internal.sliceFits (input : @& ByteArray) (start stop : Nat) (o : ReadOptions) : Bool :=
   o.limits.maxBytes.isNone && o.limits.maxDepth.isNone && o.limits.maxDigits.isNone && o.limits.maxStringLength.isNone &&
-    (match o.loneSurrogates with | .reject => false | _ => true) &&
-    (match o.repeatedNames with | .reject => false | _ => true) && !o.skipBom &&
+    (match o.loneSurrogates with | .reject => false | _ => true) && !o.skipBom &&
     decide (input.size < USize.size) && decide (start ≤ stop) && decide (stop ≤ input.size)
 
-theorem Internal.directFits_of_sliceFits {input : ByteArray} {start stop : Nat} {o : ReadOptions}
-    (h : Internal.sliceFits input start stop o = true) : Internal.directFits (input.extract start stop) o = true := by
+theorem Internal.textFits_of_sliceFits {input : ByteArray} {start stop : Nat} {o : ReadOptions}
+    (h : Internal.sliceFits input start stop o = true) : Internal.textFits (input.extract start stop) o = true := by
   rcases o with ⟨rn, ls, ⟨b, d, g, st⟩, sb, z⟩
   simp only [Internal.sliceFits, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hrn⟩, hsb⟩, hs⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hb, hd⟩, hg⟩, hst⟩, hls⟩, hsb⟩, hs⟩, -⟩, -⟩ := h
   simp only [Option.isNone_iff_eq_none] at hb hd hg hst
   subst hb hd hg hst hsb
   have : (input.extract start stop).size < USize.size := by simp only [ByteArray.size_extract]; omega
-  cases rn <;> cases ls <;> simp_all [Internal.directFits]
+  cases ls <;> simp_all [Internal.textFits]
 
 /-- Internal, not part of the interface, and may change: where the reader from the text, started at `start` in `input`, reads a
 value that ends by `stop`, followed by nothing but white space up to `stop`, it reads the same value in the copy of the part
@@ -438,7 +481,7 @@ theorem Internal.fromBytes?_of_slice {α : Type} [inst : FromJson α] {input : B
         e).toNat) :
     fromBytes? α (input.extract start stop) o = .ok x := by
   obtain ⟨h', hend⟩ := Internal.text_of_slice hf h he hw
-  obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.directFits_of_sliceFits hf) h' hend
+  obtain ⟨d, hp, hr⟩ := Internal.parseBytes_of_text inst.fromText.law (Internal.textFits_of_sliceFits hf) h' hend
   have hr' : FromJson.read d.root = .ok x := hr
   simp only [fromBytes?, hp, hr']
 

@@ -218,7 +218,7 @@ def appendSorted (room : Nat) (isObject : Bool) (names : @& Array String) (value
         | room + 1 =>
           appendSorted room true ns.keys vs (sortedPositions ns.keys (min ns.keys.size vs.size)) 0 (out.push '{')
       | .number n c x h => if JsonNumber.isShortest ⟨n, c, x, h⟩ then some (pushNumber out ⟨n, c, x, h⟩ true) else none
-      | v => some (pushScalar false true out v)
+      | v => some (pushScalar false true (some 5000) out v)
     match written with
     | some out => appendSorted room isObject names values order (i + 1) out
     | none => none

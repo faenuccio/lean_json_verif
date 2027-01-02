@@ -575,20 +575,17 @@ static inline char * put_scientific(char * p, uint64_t c, int n, int64_t x) {
     return put_digits(p, a, count_digits(a));
 }
 
-/* `pushParts … false` for `c < 2^63` and a small `e`, a scalar `Int`, so -2^31 <= e < 2^31: at most 40 bytes. `c` has at
-   most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40), or `-d.` with 18 digits, `e`, a sign and the at most
-   10 digits of `|e + 18| < 2^31 + 18` (33). With `e < 0` and `f = -e`: tiny, as with `e >= 0` (33); `-0.` and `f <= 24` digits
+/* `pushParts … false (some 5000)` for `c < 2^63` and a small `e <= 20`, a scalar `Int`, so -2^31 <= e <= 20: at most 40 bytes.
+   `c` has at most 19 digits. With `e >= 0`: `-`, 19 digits and at most 20 zeros (40). With `e < 0` and `f = -e`: tiny, so
+   `-d.` with 18 digits, `e`, a sign and the at most 10 digits of `|e + 18| < 2^31 + 18` (33); `-0.` and `f <= 24` digits
    (`c >= 10^(f - 6)`, as it is not tiny) (27); or the digits of `c` with a point, and zeros in front if `c < 10^f` (22). */
 static inline char * put_number(char * p, uint8_t neg, uint64_t c, int64_t e) {
     if (neg) *p++ = '-';
     int n = count_digits(c);
     if (e >= 0) {
-        if (e <= 20) {
-            p = put_digits(p, c, n);
-            if (e) { for (int64_t k = 0; k < e; k++) *p++ = '0'; }
-            return p;
-        }
-        return put_scientific(p, c, n, e);
+        p = put_digits(p, c, n);
+        if (e) { for (int64_t k = 0; k < e; k++) *p++ = '0'; }
+        return p;
     }
     uint64_t f = (uint64_t)(-e);
     int tiny = f > 6 && (f - 6 >= 20 || c < pow10s[f - 6]);
@@ -744,7 +741,9 @@ LEAN_EXPORT lean_obj_res json_lib_push_run(uint8_t ascii, uint8_t isObject, b_le
         case JSON_NUMBER: {
             lean_object * c = lean_ctor_get(v, 0), * e = lean_ctor_get(v, 1);
             uint8_t neg = lean_ctor_get_uint8(v, JSON_NEG_OFFSET);
-            if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e))) {
+            /* `put_number` takes an exponent of at most 20 from `e >= 0`; the default of `WriteOptions.maxZeros` (5000) writes up to 5000 zeros
+               in plain digits, which `pushParts` does */
+            if (LEAN_LIKELY(lean_is_scalar(c) && lean_is_scalar(e) && lean_scalar_to_int64(e) <= 20)) {
                 p = put_number(p, neg, (uint64_t)lean_unbox(c), (int64_t)lean_scalar_to_int64(e));
             } else {
                 SYNC();

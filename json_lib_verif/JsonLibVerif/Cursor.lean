@@ -53,7 +53,7 @@ structure TextProp {α : Type} (P : (d : Doc) → d.Node → α → Prop) (f : T
 /-- A `TextLaw` is a `TextProp`: the decoder gives the value. -/
 theorem textProp_of_law {α : Type} {read : {d : Doc} → d.Node → d.Decode α} {f : TextReader α} (h : TextLaw read f) :
     TextProp (fun _ n x => read n = .ok x) f :=
-  ⟨fun hf hs t => h.holds hf hs t⟩
+  ⟨fun hf hs t => let ⟨t', g, hgo, hr⟩ := h.holds hf hs t; ⟨t', g.toGrows, hgo, hr⟩⟩
 
 /-- A reader that answers as one with a law, where it answers, has the law. -/
 theorem textLaw_of_imp {α : Type} {read : {d : Doc} → d.Node → d.Decode α} {f g : TextReader α} (hg : TextLaw read g)
@@ -250,7 +250,7 @@ theorem member_step {α β : Type} {P : (d : Doc) → d.Node → α → Prop} {r
       ∀ d : Doc, d.bytes = a → d.options = o → Holds d t' t0.size →
         tk.size + 1 < t'.size ∧ (node d tk.size).isString s = true ∧ P d (node d (tk.size + 1)) x ∧
           D' d (tk.size + 1 + sizeAt d.packed (tk.size + 1)) t'.size y := by
-  obtain ⟨y0, hgo0, hname⟩ := nameAt_spec hat hp hs
+  obtain ⟨y0, hgo0, hname, -⟩ := nameAt_spec hat hp hs
   obtain ⟨hj, hb, hlt0, hkeep0⟩ := hat.base
   obtain ⟨t2, hg, hgo2, hr2⟩ := hr.holds hx hs (tk.push y0)
   have l2 := hg.lt
@@ -445,7 +445,8 @@ theorem line_whole {α : Type} {P : (d : Doc) → d.Node → α → Prop} {f : T
     rw [USize.le_iff_toNat_le] at this; rw [USize.lt_iff_toNat_lt] at hlt; omega
   have hfit := directFits_of_fits hfits
   simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨⟨⟨hl, hls⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨-, -, -, -, -, hrn, -, -⟩ := fits_iff.1 hfits
   obtain ⟨T, -, hgo, hread⟩ := hf.holds hx hs (Array.mkEmpty (reserved a.size))
   have hidx : indexText a = .complete T := by rw [indexText, hgo .nil, go_textEnd hend]; simp
   have hobj : objection? a o T = none := by

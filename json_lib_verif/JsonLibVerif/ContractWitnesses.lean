@@ -43,8 +43,8 @@ theorem compactWriter_ascii (j : Json) {o : WriteOptions} (ho : o.asciiOnly = tr
 def small : Json := json% [1]
 
 -- `write_layout` demands a line break; `compactWriter` writes none.
-#guard (small.write { layout := .indent }).toList = small.layoutText (.indent 2) false 0
-#guard (compactWriter small { layout := .indent }).toList ≠ small.layoutText (.indent 2) false 0
+#guard (small.write { layout := .indent }).toList = small.layoutText (.indent 2) false (some 5000) 0
+#guard (compactWriter small { layout := .indent }).toList ≠ small.layoutText (.indent 2) false (some 5000) 0
 
 /-! ## A conversion that loses the sign of zero -/
 
@@ -85,7 +85,7 @@ def deep : Json := json% [[[]], [1, [2.5, -3]], {"x": {"y": null}}]
 
 /-- The model, and the writer, give the text `s`. -/
 def gives (j : Json) (o : WriteOptions) (s : String) : Bool :=
-  j.layoutText o.layout o.asciiOnly 0 == s.toList && j.write o == s
+  j.layoutText o.layout o.asciiOnly o.maxZeros 0 == s.toList && j.write o == s
 
 #guard gives nested {} "{\"a\":[1,[],{}],\"b\":{\"c\":\"é😀\\n\\\"\\\\\"},\"d\":[]}"
 #guard gives nested { asciiOnly := true } "{\"a\":[1,[],{}],\"b\":{\"c\":\"\\u00e9\\ud83d\\ude00\\n\\\"\\\\\"},\"d\":[]}"
@@ -108,6 +108,11 @@ def gives (j : Json) (o : WriteOptions) (s : String) : Bool :=
 -- empty arrays and objects, alone, and an indentation of 0
 #guard gives (json% []) { layout := .indent 2 } "[]" && gives (json% {}) { layout := .indent 4 } "{}"
 #guard gives (json% {"a": [true]}) { layout := .indent 0 } "{\n\"a\": [\ntrue\n]\n}"
+-- integers in plain digits up to `maxZeros` zeros at their end, else with an exponent; fractions as before
+#guard gives (json% [1e3, 25e20, 7e5000, 7e5001, 1.5e-7]) {} ("[1000,2500000000000000000000," ++ "7".pushn '0' 5000 ++ ",7e+5001,1.5e-7]")
+#guard gives (json% [1e3, 25e20, 1.5e-7, 0]) { maxZeros := some 0 } "[1e+3,2.5e+21,1.5e-7,0]"
+#guard gives (json% [1e20, 1e21]) { maxZeros := some 20, layout := .indent 1 } "[\n 100000000000000000000,\n 1e+21\n]"
+#guard gives (json% [7e5001]) { maxZeros := none } ("[" ++ "7".pushn '0' 5001 ++ "]")
 
 /-! ## The sign of `toFloat`, checked by hand
 

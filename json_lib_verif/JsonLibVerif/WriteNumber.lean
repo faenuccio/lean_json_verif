@@ -104,11 +104,29 @@ instance (c f : Nat) : Decidable (Tiny c f) := inferInstanceAs (Decidable (_ ∧
 
 @[expose] def signText (neg : Bool) : List Char := if neg then ['-'] else []
 
-/-- The text of a number. It depends on the number only, and on whether it is written as by ECMAScript. -/
-@[expose] def numberText (n : JsonNumber) (js : Bool := false) : List Char :=
+/-- How many zeros at its end an integer may have to be written in plain digits: any number with `none`, at most `z` with `some z`. -/
+@[expose] def ZerosFit : Option Nat → Nat → Prop
+  | none, _ => True
+  | some z, e => e ≤ z
+
+instance : ∀ z e, Decidable (ZerosFit z e)
+  | none, _ => inferInstanceAs (Decidable True)
+  | some z, e => inferInstanceAs (Decidable (e ≤ z))
+
+/-- An integer of the digits of `c` followed by `e` zeros is written in plain digits: as ECMAScript does (`js`), with at most 21
+digits, otherwise with at most `zeros` zeros at its end (the option `maxZeros`). -/
+@[expose] def PlainFits (js : Bool) (zeros : Option Nat) (c : Nat) (e : Int) : Prop :=
+  if js then e ≤ 20 ∧ (Nat.toDigits 10 c).length + e.toNat ≤ 21 else ZerosFit zeros e.toNat
+
+instance (js : Bool) (zeros : Option Nat) (c : Nat) (e : Int) : Decidable (PlainFits js zeros c e) :=
+  inferInstanceAs (Decidable (if js then _ else _))
+
+/-- The text of a number. It depends on the number only, on whether it is written as by ECMAScript, and otherwise on the most
+zeros that it may have at its end in plain digits (`WriteOptions.maxZeros`). -/
+@[expose] def numberText (n : JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) : List Char :=
   signText n.neg ++
     if 0 ≤ n.exp then
-      if n.exp ≤ 20 ∧ (js = false ∨ (Nat.toDigits 10 n.coeff).length + n.exp.toNat ≤ 21) then
+      if PlainFits js zeros n.coeff n.exp then
         Nat.toDigits 10 n.coeff ++ List.replicate n.exp.toNat '0'
       else scientificText n.coeff n.exp
     else if Tiny n.coeff n.exp.natAbs then scientificText n.coeff n.exp
@@ -138,16 +156,21 @@ theorem isTiny_iff {c f : Nat} : isTiny c f = true ↔ Tiny c f := by
   exact Nat.lt_of_lt_of_le h1 (Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega : c.log2 + 1 ≤ f - 6))
     (Nat.pow_le_pow_left (by decide) _))
 
-theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) :
-    (pushNumber out n js).toList = out.toList ++ numberText n js := by
+theorem plainFits_iff {js : Bool} {zeros : Option Nat} {c : Nat} {x : Int} :
+    plainFits js zeros c x = true ↔ PlainFits js zeros c x := by
+  unfold plainFits PlainFits
+  cases js
+  · cases zeros <;> simp [zerosFit, ZerosFit]
+  · simp only [ite_true, decide_eq_true_eq]
+    refine and_congr_right fun hx => ?_
+    rw [pow10_eq, ← Nat.length_toDigits_le_iff (by decide) (by omega)]; omega
+
+theorem pushNumber_toList (out : String) (n : JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) :
+    (pushNumber out n js zeros).toList = out.toList ++ numberText n js zeros := by
   have e : (if n.neg then out.push '-' else out).toList = out.toList ++ signText n.neg := by
     unfold signText; split <;> simp
-  have hd : ∀ {x : Int}, (x ≤ 20 ∧ (js = false ∨ n.coeff < pow10 (21 - x.toNat))) ↔
-      (x ≤ 20 ∧ (js = false ∨ (Nat.toDigits 10 n.coeff).length + x.toNat ≤ 21)) := fun {x} =>
-    and_congr_right fun hx => or_congr_right (by
-      rw [pow10_eq, ← Nat.length_toDigits_le_iff (by decide) (by omega)]; omega)
   unfold pushNumber pushParts numberText
-  simp only [isTiny_iff, hd]
+  simp only [isTiny_iff, plainFits_iff]
   generalize (if n.neg then out.push '-' else out) = out' at e ⊢
   repeat' split
   all_goals simp [e, pushFixed_fixedText, pushScientific_toList, pushMany_toList, decimalDigits_eq, Nat.toList_repr]
@@ -218,7 +241,8 @@ theorem scientificText_number {neg : Bool} {c : Nat} {x : Int} {d : Decimal}
     exact this
 
 /-- **The text of a number denotes exactly this number.** -/
-theorem numberText_numberText (n : JsonNumber) (js : Bool := false) : NumberText .none (numberText n js) n.decimal := by
+theorem numberText_numberText (n : JsonNumber) (js : Bool := false) (zeros : Option Nat := some 5000) :
+    NumberText .none (numberText n js zeros) n.decimal := by
   have hd := n.toRat_sign
   unfold numberText
   split

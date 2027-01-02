@@ -408,7 +408,7 @@ def tryFile (path : System.FilePath) : IO Unit := do
   IO.println <| match Json.parseBytes a with
     | .ok j => s!"library: accepted\n{j}"
     | .error e => s!"library: refused, {e}"
-  IO.println <| match JsonSpec.evaluateBytes ⟨.reject, .keepLast⟩ a.data.toList with
+  IO.println <| match JsonSpec.evaluateBytes .strict a.data.toList with
     | some v => s!"checker: accepted\n{showValue [.node v] ""}"
     | none => "checker: refused"
 

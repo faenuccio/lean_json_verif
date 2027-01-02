@@ -94,7 +94,7 @@ reads it whole.
 
 ## Define the wire format for a type
 
-An absent field in a derived record uses its declared default, then `FromJson.onMissing` if available, or gives a missing-field error. The standard `Option` instance supplies `none`. An explicit `null` goes through the field decoder. Use `@[json_names]` to rename fields or constructors. Apply `@[json_strict]` to each record type that should reject unknown fields. {ref "options-and-errors"}[Read policies] control repeated names separately.
+An absent field in a derived record uses its declared default, then `FromJson.onMissing` if available, or gives a missing-field error. A field of type `Option α` is `none` when its member is absent; a member that is there is read as an `α`, so an explicit `null` is an error unless `α` reads `null` itself. The derived writer leaves out a field that is `none`, and a default other than `none` for such a field is refused. `@[json_null_as_none]` gives the form of Lean core instead, where `null` is `none` too. A member whose name is of no field is an error; `@[json_skip_unknown]` on a type skips such members instead. Use `@[json_names]` to rename fields or constructors. {ref "options-and-errors"}[Read policies] control repeated names separately.
 
 For guarantees about a derived reader or writer, `JsonLibVerif` supplies [deriving handlers for the proof instances](https://github.com/faenuccio/lean_json_verif/blob/master/json_lib/README.md#what-is-proved-for-your-type).
 
@@ -139,6 +139,8 @@ Parsing a `Doc` checks and indexes the whole input. Use its nodes to inspect the
 {guaranteeDetails JsonLib.Guarantee.doc_conforms}
 
 {guaranteeDetails JsonLib.Guarantee.doc_accepts}
+
+{guaranteeDetails JsonLib.Guarantee.doc_accepts_all}
 
 {guaranteeDetails JsonLib.Guarantee.doc_enforces}
 
@@ -209,6 +211,8 @@ See also {guaranteeRef JsonLib.Guarantee.doc_root}[what a returned document repr
 {guaranteeDetails JsonLib.Guarantee.node_integer}
 
 {guaranteeDetails JsonLib.Guarantee.node_integer_limit}
+
+{guaranteeDetails JsonLib.Guarantee.node_integer_plain}
 :::
 
 {docstring JsonLib.Doc.Node.float?}
@@ -622,7 +626,7 @@ file := "options-and-errors"
 number := false
 %%%
 
-By default, looking up a repeated name selects its last occurrence. Set `repeatedNames := .reject` to reject repeated names while parsing. To inspect every occurrence, use a `Doc`. A `Doc` can also expose unpaired surrogate escapes as UTF-16 code units. A `Json` tree requires distinct names and Lean strings.
+By default, a repeated name in an object is an error while parsing. Set `repeatedNames := .keepLast` to let its last occurrence count, or `.keepFirst` for its first. To inspect every occurrence, use a `Doc`. A `Doc` can also expose unpaired surrogate escapes as UTF-16 code units. A `Json` tree requires distinct names and Lean strings.
 
 ## Read policies and limits
 

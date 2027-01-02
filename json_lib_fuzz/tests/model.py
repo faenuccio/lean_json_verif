@@ -379,14 +379,12 @@ def show_number(n: Number, o: Options) -> str:
            *(str(i) if i is not None and lo <= i < hi else "r" for lo, hi in sizes)]
     if o.max_zeros is None and exp > 400:
         return ";".join(out)
-    for negative_too in (True, False):
-        if exp < 0 or (sign and not negative_too):
-            out.append("r")
-        elif o.max_zeros is not None and exp > o.max_zeros:
-            out.append("z")
-        else:
-            out.append(("-" if sign else "") + digits + "0" * exp)
-    return ";".join(out)
+    # `int?` and `nat?` under `integers := .plain`, the default: only plain digits, `-0` not (`notPlainInteger`, shown `?`); the
+    # digits are read as they stand, so `maxZeros` plays no part
+    if not re.fullmatch(r"-?\d+", n.text) or n.text == "-0":
+        return ";".join(out + ["?", "?"])
+    value = str(int(n.text))
+    return ";".join(out + [value, "r" if sign else value])
 
 
 def show_text(t: Text, o: Options) -> str:
@@ -585,13 +583,13 @@ def quote(s: str, ascii_only: bool = False) -> str:
     return '"' + "".join(out) + '"'
 
 
-def number_text(sign: bool, digits: str, exp: int, canonical: bool = False) -> str:
-    """All digits, unless the number is under 10^-6, or has more than 20 zeros at its end, or canonically more than 21 digits before
-    the point (ECMAScript, Number::toString)."""
+def number_text(sign: bool, digits: str, exp: int, canonical: bool = False, plain_zeros: int | None = 5000) -> str:
+    """All digits, unless the number is under 10^-6, or has more than `plain_zeros` zeros at its end (the option `maxZeros`, by
+    default 5000), or canonically more than 20 zeros at its end or 21 digits before the point (ECMAScript, Number::toString)."""
     out, n = "-" if sign else "", len(digits) + exp
     if digits == "0":
         return "0"
-    if 0 <= exp and (n <= 21 if canonical else exp <= 20):
+    if 0 <= exp and (n <= 21 if canonical else plain_zeros is None or exp <= plain_zeros):
         return out + digits + "0" * exp
     if exp < 0 and 0 < n and (n <= 21 or not canonical):
         return out + digits[:n] + "." + digits[n:]

@@ -80,6 +80,8 @@ def read (α : Type) [FromJson α] [ToString α] (j : Json) (z : Option Nat := n
 
 #guard read (Array (String × Nat)) (json% [["a", 1], ["é", 2]]) = "#[(a, 1), (é, 2)]"
 #guard read (Array (String × Nat)) (json% [["a", 1], ["b", "x"]]) = "[1][1]: expected number, found string"
+-- a tree's integers are read by value, so `maxZeros` applies: `1e5` has five zeros
+#guard read Nat (json% 1e5) (some 5) = "100000"
 #guard read Nat (json% 1e5) (some 4) = "the integer would need more than 4 zeros after its digits (maxZeros)"
 
 /-! ## Maps -/
@@ -90,7 +92,8 @@ def map (s : String) (o : ReadOptions := {}) : String :=
   | .error (.decode e) => toString { e with pos := none }
   | .error e => toString e
 
-#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" = "{\"a\":[],\"b\":[2,3]}"
+#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" = "line 1, column 22: repeated name \"b\""
+#guard map "{\"b\":[1],\"\\u0061\":[],\"b\":[2,3]}" { repeatedNames := .keepLast } = "{\"a\":[],\"b\":[2,3]}"
 #guard map "{\"b\":[1],\"a\":[],\"b\":null}" { repeatedNames := .keepFirst } = "{\"a\":[],\"b\":[1]}"
 #guard map "{\"b\":[1],\"a\":[],\"b\":[2]}" { repeatedNames := .keepAll } = "repeated name \"b\""
 #guard map "{\"b\":[1,\"x\"],\"a\":[2,null]}" = "a[1]: expected number, found null"

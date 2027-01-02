@@ -181,7 +181,7 @@ theorem Says.fieldAt_ok_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i :
 
 /-- It returns something if something is right. The default may be another one, as it may depend on fields read before. -/
 theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {default? : Option α} [FromJsonSpecBelow (Internal.Doc.Node.rest n) α]
-    (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) {x : α}
+    (h : n.Says c) (hp : n.get? name = .ok (ofEntry d p)) (hpi : d.PlainIntegers) {x : α}
     {default' : Option α} (hx : MeansField d.options c name default' x) (hd : default?.isSome = default'.isSome) :
     ∃ x, n.fieldAt α name p default? = .ok x := by
   have ha := h.get? name
@@ -198,12 +198,12 @@ theorem Says.fieldAt_exists {α : Type} {_ : FromJson α} [JsonMeans α] {defaul
   · next h0 =>
     rw [ofEntry, ite_eq_right h0] at ha hp
     obtain ⟨c', h1, h2⟩ := Doc.Answers.some ha
-    rw [h1] at hx; exact FromJsonSpecBelow.reads_exists h2 (h.get?_inside hp) ⟨x, hx⟩
+    rw [h1] at hx; exact FromJsonSpecBelow.reads_exists h2 (h.get?_inside hp) hpi ⟨x, hx⟩
 
 /-- As `fieldAt_exists`, for a field without a default. -/
 theorem Says.fieldAt_exists_absent {α : Type} {_ : FromJson α} [JsonMeans α] [i : FromJsonSpecBelow (Internal.Doc.Node.rest n) α] (h : n.Says c)
-    (hp : n.get? name = .ok (ofEntry d p)) {x : α} (hx : MeansField d.options c name absent x) :
-    ∃ x, n.fieldAt α name p FromJson.onMissing = .ok x := h.fieldAt_exists hp hx (congrArg _ i.onMissing_eq)
+    (hp : n.get? name = .ok (ofEntry d p)) (hpi : d.PlainIntegers) {x : α} (hx : MeansField d.options c name absent x) :
+    ∃ x, n.fieldAt α name p FromJson.onMissing = .ok x := h.fieldAt_exists hp hpi hx (congrArg _ i.onMissing_eq)
 
 omit [FromJson α] in
 /-- If something is right for a field, then `get?` gives its member, or says that there is none. -/
@@ -272,12 +272,12 @@ theorem Says.field_ok (h : n.Says c) {x : α} (hx : n.field α name default? = .
   · exact i.onMissing_eq ▸ h.fieldAt_ok hp hx
 
 /-- `field` returns something if there is something right for the field. -/
-theorem Says.field_exists (h : n.Says c) {x : α} (hx : MeansField d.options c name (default?.or absent) x) :
+theorem Says.field_exists (h : n.Says c) (hpi : d.PlainIntegers) {x : α} (hx : MeansField d.options c name (default?.or absent) x) :
     ∃ x, n.field α name default? = .ok x := by
   obtain ⟨m, hm⟩ := h.get?_of_means hx
   rcases field_get? (rfl : n.field α name default? = _) with ⟨_, e, _⟩ | ⟨p, hp, e⟩
   · rw [hm] at e; cases e
-  · rw [← e]; exact h.fieldAt_exists hp hx (by rw [i.onMissing_eq])
+  · rw [← e]; exact h.fieldAt_exists hp hpi hx (by rw [i.onMissing_eq])
 
 end
 

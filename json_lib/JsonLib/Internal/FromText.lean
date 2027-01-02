@@ -47,6 +47,15 @@ structure Grows (a : ByteArray) (i : USize) (t t' : Array Nat) : Prop where
   size : sizeAt t' t.size = t'.size - t.size
   kind : ∃ h : skipWs a i < a.usize, kindAt t' t.size = byteKind (a.uget (skipWs a i) (lt_size h))
 
+/-- No object among the entries of `t` from `p` to `r` has a repeated name, as `repeatedName?` finds one with `replace` for lone
+surrogates, and each of them ends by `r`. -/
+def Fresh (a : ByteArray) (replace : Bool) (t : Array Nat) (p r : Nat) : Prop :=
+  ∀ q, p ≤ q → q < r → kindAt t q = kObject → stopAt t q ≤ r ∧ repeatedName? a replace t (q + 1) (stopAt t q) {} = none
+
+/-- `Grows`, and if the options refuse repeated names, the value has none (`Fresh`): so that the document is not refused. -/
+structure GrowsR (o : ReadOptions) (a : ByteArray) (i : USize) (t t' : Array Nat) : Prop extends Grows a i t t' where
+  fresh : o.repeatedNames = .reject → Fresh a (o.loneSurrogates == .replace) t' t.size t'.size
+
 /-- The index of `d` holds the entries of `t'` from `p` on. -/
 def Holds (d : Doc) (t' : Array Nat) (p : Nat) : Prop :=
   t'.size ≤ d.packed.size ∧ ∀ q, p ≤ q → q < t'.size → entryAt d.packed q = entryAt t' q
@@ -54,7 +63,7 @@ def Holds (d : Doc) (t' : Array Nat) (p : Nat) : Prop :=
 /-- What a reader from the text does: see the head of this module. -/
 structure TextLaw {α : Type u} (read : {d : Doc} → d.Node → d.Decode α) (f : TextReader α) : Prop where
   holds : ∀ {o : ReadOptions} {a : ByteArray} {i e : USize} {x : α}, f o a i = .ok x e → a.size < USize.size →
-    ∀ t : Array Nat, ∃ t' : Array Nat, Grows a i t t' ∧ (∀ st, go a .value i t st = go a .after e t' st) ∧
+    ∀ t : Array Nat, ∃ t' : Array Nat, GrowsR o a i t t' ∧ (∀ st, go a .value i t st = go a .after e t' st) ∧
       ∀ d : Doc, d.bytes = a → d.options = o → Holds d t' t.size → read (node d t.size) = .ok x
 
 /-- `b` is the part of `a` from `s` on, of the size of `b`: the bytes of `b` are those of `a` from `s`, as `a.extract s stop`
@@ -93,18 +102,132 @@ theorem Local.fail {α : Type u} : Local (α := α) fun _ _ _ => .fail where
 instance (priority := low) FromText.giveUp {α : Type u} {read : {d : Doc} → d.Node → d.Decode α} : FromText α read :=
   ⟨fun _ _ _ => .fail, TextLaw.fail read, Local.fail⟩
 
+/-! ## No repeated names -/
+
+theorem sizeAt_congr {s t : Array Nat} {p : Nat} (h : entryAt s p = entryAt t p) : sizeAt s p = sizeAt t p := by
+  simp only [sizeAt, h]
+
+
+theorem repeatedName?_past {a : ByteArray} {replace : Bool} {t : Array Nat} {p stop : Nat} {seen : NameSet} (h : stop ≤ p) :
+    repeatedName? a replace t p stop seen = none := by
+  unfold repeatedName?
+  rw [dite_eq_right (by omega)]
+
+theorem repeatedName?_congr {a : ByteArray} {replace : Bool} {t t' : Array Nat} (p stop : Nat) (seen : NameSet)
+    (hs : stop ≤ t.size) (hs' : stop ≤ t'.size) (he : ∀ q, p ≤ q → q < stop → entryAt t' q = entryAt t q) :
+    repeatedName? a replace t' p stop seen = repeatedName? a replace t p stop seen := by
+  by_cases hp : p < stop
+  · have e0 := he p (Nat.le_refl _) hp
+    have hstep : ∀ seen' : NameSet,
+        (if _ : p < after t' (p + 1) then repeatedName? a replace t' (after t' (p + 1)) stop seen' else none) =
+        (if _ : p < after t (p + 1) then repeatedName? a replace t (after t (p + 1)) stop seen' else none) := by
+      intro seen'
+      by_cases h1 : p + 1 < stop
+      · have e1 : after t' (p + 1) = after t (p + 1) := by
+          simp only [after]; rw [sizeAt_congr (he (p + 1) (by omega) h1)]
+        rw [e1]
+        by_cases h2 : p < after t (p + 1)
+        · rw [dite_eq_left h2, dite_eq_left h2]
+          exact repeatedName?_congr _ stop seen' hs hs' fun q hq hq' => he q (by simp only [after] at h2 hq; omega) hq'
+        · rw [dite_eq_right h2, dite_eq_right h2]
+      · have k1 : stop ≤ after t' (p + 1) := by simp only [after]; omega
+        have k2 : stop ≤ after t (p + 1) := by simp only [after]; omega
+        rw [repeatedName?_past k1, repeatedName?_past k2]
+        split <;> split <;> rfl
+    conv => lhs; unfold repeatedName?
+    conv => rhs; unfold repeatedName?
+    rw [dite_eq_left ⟨hp, by omega⟩, dite_eq_left ⟨hp, by omega⟩]
+    simp only [startAt, stringAt, e0]
+    split
+    · next s hs =>
+      by_cases hm : s ∈ seen.strings
+      · simp only [hm, ite_true]
+      · simp only [hm, ite_false]; exact hstep _
+    · next hs =>
+      by_cases hm : units a (firstOf (entryAt t p) >>> 3 + 1).toUSize
+          ((2 * (firstOf (entryAt t p) >>> 3) + restOf (entryAt t p)) / 2 - 1).toUSize ∈ seen.others
+      · simp only [hm, ite_true]
+      · simp only [hm, ite_false]; exact hstep _
+  · rw [repeatedName?_past (by omega), repeatedName?_past (by omega)]
+termination_by stop - p
+decreasing_by simp only [after] at *; omega
+
+theorem Fresh.empty {a : ByteArray} {replace : Bool} {t : Array Nat} {p : Nat} : Fresh a replace t p p :=
+  fun _ h1 h2 => absurd h2 (by omega)
+
+theorem Fresh.append {a : ByteArray} {replace : Bool} {t : Array Nat} {p m r : Nat} (h1 : Fresh a replace t p m)
+    (h2 : Fresh a replace t m r) (hm : m ≤ r) : Fresh a replace t p r := fun q hp hq hk => by
+  by_cases hqm : q < m
+  · obtain ⟨hs, hn⟩ := h1 q hp hqm hk
+    exact ⟨by omega, hn⟩
+  · exact h2 q (by omega) hq hk
+
+theorem Fresh.congr {a : ByteArray} {replace : Bool} {t t' : Array Nat} {p r : Nat} (h : Fresh a replace t p r)
+    (hr : r ≤ t.size) (hr' : r ≤ t'.size) (he : ∀ q, p ≤ q → q < r → entryAt t' q = entryAt t q) :
+    Fresh a replace t' p r := fun q hp hq hk => by
+  have e := he q hp hq
+  have hk' : kindAt t q = kObject := by simpa only [kindAt, e] using hk
+  obtain ⟨hs, hn⟩ := h q hp hq hk'
+  have es : stopAt t' q = stopAt t q := by simp only [stopAt, e]
+  refine ⟨by omega, ?_⟩
+  rw [es, repeatedName?_congr _ _ _ (by omega) (by omega) fun q' h1 h2 => he q' (by omega) (by omega)]
+  exact hn
+
+/-- An object without repeated names before others without them. -/
+theorem Fresh.head {a : ByteArray} {replace : Bool} {t : Array Nat} {p r : Nat}
+    (hk : kindAt t p = kObject → stopAt t p ≤ r ∧ repeatedName? a replace t (p + 1) (stopAt t p) {} = none)
+    (h : Fresh a replace t (p + 1) r) : Fresh a replace t p r := fun q hp hq hq' => by
+  by_cases e : q = p
+  · subst e; exact hk hq'
+  · exact h q (by omega) hq hq'
+
+/-- An entry that is no object before others without repeated names. -/
+theorem Fresh.cons {a : ByteArray} {replace : Bool} {t : Array Nat} {p r : Nat} (hk : kindAt t p ≠ kObject)
+    (h : Fresh a replace t (p + 1) r) : Fresh a replace t p r := fun q hp hq hq' => by
+  by_cases e : q = p
+  · subst e; exact absurd hq' hk
+  · exact h q (by omega) hq hq'
+
+theorem Fresh.one {a : ByteArray} {replace : Bool} {t : Array Nat} {p : Nat} (hk : kindAt t p ≠ kObject) :
+    Fresh a replace t p (p + 1) :=
+  Fresh.cons hk Fresh.empty
+
+/-- Where the options keep lone surrogates and the index has no repeated name if they refuse them, nothing is refused. -/
+theorem refused?_fresh {a : ByteArray} {o : ReadOptions} {t : Array Nat} (hls : o.loneSurrogates ≠ .reject)
+    (hf : o.repeatedNames = .reject → Fresh a (o.loneSurrogates == .replace) t 0 t.size) :
+    ∀ (p : Nat) (found : Option (Nat × ParseError.Kind)), found = none → refused? a o t p found = none := by
+  intro p found hfd
+  unfold refused?
+  split
+  · next hp =>
+    rw [refused?_fresh hls hf (p + 1) _ ?_]
+    subst hfd
+    simp only [earlier]
+    split
+    · rw [ite_eq_right (by cases h : o.loneSurrogates <;> simp_all)]
+    · split
+      · next hk =>
+        split
+        · next hr =>
+          rw [(hf (by simpa using hr) p (Nat.zero_le _) hp hk).2]; rfl
+        · rfl
+      · rfl
+  · exact hfd
+termination_by p => t.size - p
+
 /-! ## The whole text -/
 
 /-- Where a reader from the text reads the whole text, `Doc.parseBytes` gives a document in which `read` gives the same. -/
 theorem parseBytes_of_text {α : Type u} {read : {d : Doc} → d.Node → d.Decode α} {f : TextReader α} (hf : TextLaw read f)
-    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : directFits a o = true) (h : f o a 0 = .ok x e)
+    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : textFits a o = true) (h : f o a 0 = .ok x e)
     (hend : ¬ skipWs a e < a.usize) : ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ read d.root = .ok x := by
-  simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hfit
-  obtain ⟨T, -, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
+  simp only [textFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
+  obtain ⟨⟨⟨hl, hls⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨T, hgr, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
   have hidx : indexText a = .complete T := by rw [indexText, hgo .nil, go_textEnd hend]; simp
   have hobj : objection? a o T = none := by
-    simp [objection?, overLimit?, hl, earlier, hls, hrn]
+    have hr := refused?_fresh (a := a) (o := o) (t := T) hls (fun hr => by simpa using hgr.fresh hr) 0 none rfl
+    simp [objection?, overLimit?, hl, earlier, hr]
   refine ⟨⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩, ?_, ?_⟩
   · rw [Doc.parseBytes, hbom]
     simp only [Bool.false_eq_true, ite_false]
@@ -125,15 +248,16 @@ theorem parseBytes_of_text {α : Type u} {read : {d : Doc} → d.Node → d.Deco
 /-- `parseBytes_of_text`, also for the document with any number of lines above it, as a line of JSON Lines has: `read` does
 not look at the lines above, where it reads a value that the reader from the text read. -/
 theorem parseBytes_of_text_above {α : Type u} {read : {d : Doc} → d.Node → d.Decode α} {f : TextReader α} (hf : TextLaw read f)
-    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : directFits a o = true) (h : f o a 0 = .ok x e)
+    {a : ByteArray} {o : ReadOptions} {x : α} {e : USize} (hfit : textFits a o = true) (h : f o a 0 = .ok x e)
     (hend : ¬ skipWs a e < a.usize) :
     ∃ d : Doc, Doc.parseBytes a o = .ok d ∧ ∀ k, read ({ d with above := k } : Doc).root = .ok x := by
-  simp only [directFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
-  obtain ⟨⟨⟨⟨hl, hls⟩, hrn⟩, hbom⟩, hs⟩ := hfit
-  obtain ⟨T, -, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
+  simp only [textFits, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true', decide_eq_true_eq] at hfit
+  obtain ⟨⟨⟨hl, hls⟩, hbom⟩, hs⟩ := hfit
+  obtain ⟨T, hgr, hgo, hread⟩ := hf.holds h hs (Array.mkEmpty (reserved a.size))
   have hidx : indexText a = .complete T := by rw [indexText, hgo .nil, go_textEnd hend]; simp
   have hobj : objection? a o T = none := by
-    simp [objection?, overLimit?, hl, earlier, hls, hrn]
+    have hr := refused?_fresh (a := a) (o := o) (t := T) hls (fun hr => by simpa using hgr.fresh hr) 0 none rfl
+    simp [objection?, overLimit?, hl, earlier, hr]
   refine ⟨⟨a, T, o, 0, 0, hs, by rw [Internal.index, hidx]⟩, ?_, fun k => ?_⟩
   · rw [Doc.parseBytes, hbom]
     simp only [Bool.false_eq_true, ite_false]
@@ -166,6 +290,15 @@ theorem grows_scalar {y : Nat} (h : skipWs a i < a.usize) (hk : kindAt (t.push y
   keep q hq := entryAt_push_lt hq
   size := by rw [sizeAt_scalar hn]; simp
   kind := ⟨h, hk⟩
+
+/-- One entry appended, of the kind of the first byte, and neither an array nor an object: with no repeated name. -/
+theorem growsR_scalar {o : ReadOptions} {a : ByteArray} {i : USize} {t : Array Nat} {y : Nat} (h : skipWs a i < a.usize)
+    (hk : kindAt (t.push y) t.size = byteKind (a.uget (skipWs a i) (lt_size h)))
+    (hn : ¬ (kindAt (t.push y) t.size = kArray ∨ kindAt (t.push y) t.size = kObject)) : GrowsR o a i t (t.push y) where
+  toGrows := grows_scalar h hk hn
+  fresh _ := by
+    simp only [Array.size_push]
+    exact Fresh.one fun e => hn (.inr e)
 
 theorem holds_scalar {d : Doc} {y : Nat} (h : Holds d (t.push y) t.size) : entryAt d.packed t.size = y := by
   rw [h.2 t.size (Nat.le_refl _) (by simp), entryAt_push, ite_eq_left rfl]
@@ -217,7 +350,7 @@ theorem stringFromText_law : TextLaw (fun n => n.str?) stringFromText := by
   obtain ⟨he, hje, -⟩ := string_end hs hj hie
   have k := decode_string (T := t.push (stringEntry (skipWs a i) ((stringEnd a (skipWs a i + 1) false / 2).toUSize)
     (stringEnd a (skipWs a i + 1) false))) (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) he hje
-  refine ⟨_, grows_scalar hj (by rw [k.1, byteKind, ite_eq_left hb]) (by rw [k.1]; decide), fun st => go_string rfl hj hb rfl rfl hie,
+  refine ⟨_, growsR_scalar hj (by rw [k.1, byteKind, ite_eq_left hb]) (by rw [k.1]; decide), fun st => go_string rfl hj hb rfl rfl hie,
     fun d hd ho hh => ?_⟩
   have k' := decode_string (T := d.packed) (p := t.size) (holds_scalar hh) he hje
   simp only [Doc.Node.str?, Doc.Node.code, Doc.Node.start, Doc.Node.second, node_slot, k'.1, k'.2.1, k'.2.2,
@@ -256,7 +389,7 @@ theorem boolFromText_law : TextLaw (fun n => n.bool?) boolFromText := by
     have hje := le_of_literal hj rfl hie
     have k := decode_scalar (T := t.push (scalarEntry (skipWs a i) (literalEnd a (skipWs a i + 1) [0x72, 0x75, 0x65]) 5))
       (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) (by rw [toNat_five]; decide) hje
-    refine ⟨_, grows_scalar hj (by rw [k.1, toNat_five, byteKind, hb]; decide) (by rw [k.1, toNat_five]; decide),
+    refine ⟨_, growsR_scalar hj (by rw [k.1, toNat_five, byteKind, hb]; decide) (by rw [k.1, toNat_five]; decide),
       fun st => go_true rfl hj hb rfl hie, fun d hd ho hh => ?_⟩
     have k' := decode_scalar (T := d.packed) (p := t.size) (holds_scalar hh) (by rw [toNat_five]; decide) hje
     simp only [Doc.Node.bool?, Doc.Node.code, node_slot, k'.1, toNat_five]
@@ -272,7 +405,7 @@ theorem boolFromText_law : TextLaw (fun n => n.bool?) boolFromText := by
     have hje := le_of_literal hj rfl hie
     have k := decode_scalar (T := t.push (scalarEntry (skipWs a i) (literalEnd a (skipWs a i + 1) [0x61, 0x6C, 0x73, 0x65]) 6))
       (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) (by rw [toNat_six]; decide) hje
-    refine ⟨_, grows_scalar hj (by rw [k.1, toNat_six, byteKind, hb]; decide) (by rw [k.1, toNat_six]; decide),
+    refine ⟨_, growsR_scalar hj (by rw [k.1, toNat_six, byteKind, hb]; decide) (by rw [k.1, toNat_six]; decide),
       fun st => go_false rfl hj hb rfl hie, fun d hd ho hh => ?_⟩
     have k' := decode_scalar (T := d.packed) (p := t.size) (holds_scalar hh) (by rw [toNat_six]; decide) hje
     simp only [Doc.Node.bool?, Doc.Node.code, node_slot, k'.1, toNat_six]
@@ -290,10 +423,10 @@ theorem byteKind_number {b : UInt8} (hd : b = 0x2D ∨ isDigit b = true) : byteK
   simp [byteKind, h1, h2, h3, h4, h5, h6]
 
 /-- A number: one step of `go`, and what the entry says. -/
-theorem number_step {a : ByteArray} {i e : USize} {t : Array Nat} (hj : skipWs a i < a.usize)
+theorem number_step {o : ReadOptions} {a : ByteArray} {i e : USize} {t : Array Nat} (hj : skipWs a i < a.usize)
     (hd : a.uget (skipWs a i) (lt_size hj) = 0x2D ∨ isDigit (a.uget (skipWs a i) (lt_size hj)) = true)
     (he : integerEnd a (if a.uget (skipWs a i) (lt_size hj) = 0x2D then skipWs a i + 1 else skipWs a i) = e) (hie : i < e) :
-    Grows a i t (t.push (scalarEntry (skipWs a i) e 0)) ∧
+    GrowsR o a i t (t.push (scalarEntry (skipWs a i) e 0)) ∧
       (∀ st, go a .value i t st = go a .after e (t.push (scalarEntry (skipWs a i) e 0)) st) ∧
       ∀ d : Doc, Holds d (t.push (scalarEntry (skipWs a i) e 0)) t.size →
         kindAt d.packed t.size = kNumber ∧ startAt d.packed t.size = (skipWs a i).toNat ∧ endAt d.packed t.size = e.toNat := by
@@ -306,7 +439,7 @@ theorem number_step {a : ByteArray} {i e : USize} {t : Array Nat} (hj : skipWs a
   have hb3 : a.uget (skipWs a i) (lt_size hj) ≠ 0x7B := by intro h; rw [h] at hd; revert hd; decide
   have k := decode_scalar (T := t.push (scalarEntry (skipWs a i) e 0)) (p := t.size) (by rw [entryAt_push, ite_eq_left rfl])
     (by rw [toNat_zero']; decide) hje
-  refine ⟨grows_scalar hj (by rw [k.1, toNat_zero', byteKind_number hd]) (by rw [k.1, toNat_zero']; decide),
+  refine ⟨growsR_scalar hj (by rw [k.1, toNat_zero', byteKind_number hd]) (by rw [k.1, toNat_zero']; decide),
     fun st => go_number rfl hj hb1 hb2 hb3 hd he hie, fun d hh => ?_⟩
   have k' := decode_scalar (T := d.packed) (p := t.size) (holds_scalar hh) (by rw [toNat_zero']; decide) hje
   rw [toNat_zero'] at k'
@@ -326,15 +459,25 @@ theorem num?_number {d : Doc} {p : Nat} {j e : USize} (k : kindAt d.packed p = k
   | .ok n => .ok n e
   | .error _ => .fail
 
-/-- The natural number from `j` to `e`, as a word where it fits. -/
+/-- A natural number in plain digits, for those that `plainWordAt` does not compute as a word. -/
+@[noinline] def natPlainSlow (a : @& ByteArray) (j e : USize) : TextResult Nat :=
+  if plainAt a j e ∧ byteAt a j ≠ 0x2D then .ok (digits a j e) e else .fail
+
+/-- The natural number from `j` to `e`: with `integers := .whole` as a word where it fits; with `integers := .plain` only if it is
+written in plain digits, in one pass where it has at most 18 digits (`plainWordAt`). -/
 @[inline] def natWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Nat :=
-  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
-    let w := wordAt a j e
-    if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
-  else natFromTextSlow o a j e
+  if o.integers = .whole then
+    if wordZeros o.maxZeros ∧ e - j ≤ 18 then
+      let w := wordAt a j e
+      if w < 0x8000000000000000 then .ok w.toNat e else natFromTextSlow o a j e
+    else natFromTextSlow o a j e
+  else
+    let w := plainWordAt a j e
+    if w < 0x8000000000000000 then .ok w.toNat e else natPlainSlow a j e
 
 theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat} (h : natWord o a j e = .ok x e') :
-    e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x := by
+    e' = e ∧ (o.integers = .whole → (number a j e).toNatUpTo? o.maxZeros = .ok x) ∧
+      (o.integers ≠ .whole → plainAt a j e = true ∧ byteAt a j ≠ 0x2D ∧ digits a j e = x) := by
   have slow : natFromTextSlow o a j e = .ok x e' → e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x := by
     intro h
     simp only [natFromTextSlow] at h
@@ -342,17 +485,34 @@ theorem natWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Nat
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold natWord at h
-  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
-  · rw [ite_eq_left hc] at h
-    dsimp only at h
-    by_cases hw : wordAt a j e < 0x8000000000000000
-    · rw [ite_eq_left hw] at h
-      cases h
-      exact ⟨rfl, toNat?_word (n := number a j e) rfl hw hc.1⟩
-    · rw [ite_eq_right hw] at h
+  by_cases hwh : o.integers = .whole
+  · rw [ite_eq_left hwh] at h
+    suffices e' = e ∧ (number a j e).toNatUpTo? o.maxZeros = .ok x from ⟨this.1, fun _ => this.2, fun h => absurd hwh h⟩
+    by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
+    · rw [ite_eq_left hc] at h
+      dsimp only at h
+      by_cases hw : wordAt a j e < 0x8000000000000000
+      · rw [ite_eq_left hw] at h
+        cases h
+        exact ⟨rfl, toNat?_word (n := number a j e) rfl hw hc.1⟩
+      · rw [ite_eq_right hw] at h
+        exact slow h
+    · rw [ite_eq_right hc] at h
       exact slow h
-  · rw [ite_eq_right hc] at h
-    exact slow h
+  · rw [ite_eq_right hwh] at h
+    dsimp only at h
+    split at h
+    · next hw =>
+      cases h
+      have hne : plainWordAt a j e ≠ noWord := fun e' => by rw [e'] at hw; exact absurd hw (by decide)
+      obtain ⟨hp, -⟩ := plainWordAt_spec hne
+      obtain ⟨-, hv, hn⟩ := plainWordAt_value hne
+      have hb : byteAt a j ≠ 0x2D := fun e' => hn e' hw
+      exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, hb, (hv hb).1.symm⟩⟩
+    · unfold natPlainSlow at h
+      split at h
+      · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp.1, hp.2, rfl⟩⟩
+      · cases h
 
 /-- A natural number: digits, as a word where it fits. -/
 @[inline] def natFromText : TextReader Nat := fun o a i =>
@@ -376,13 +536,18 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
   split at h
   case isFalse => cases h
   next hie =>
-  obtain ⟨rfl, hx⟩ := natWord_spec h
+  obtain ⟨rfl, hx, hx'⟩ := natWord_spec h
   have hne : a.uget (skipWs a i) (lt_size hj) ≠ 0x2D := by intro h; rw [h] at hd; revert hd; decide
   have hend : integerEnd a (if a.uget (skipWs a i) (lt_size hj) = 0x2D then skipWs a i + 1 else skipWs a i) =
       integerEnd a (skipWs a i) := by rw [ite_eq_right hne]
   obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj (.inr hd) hend hie
   refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
-  simp only [Doc.Node.nat?, num?_number (hk d hh), hd', ho, hx]
+  by_cases hwh : o.integers = .whole
+  · simp only [Doc.Node.nat?, num?_number (hk d hh), hd', ho, hx hwh, hwh, ite_true]
+  · obtain ⟨hp, hn, hv⟩ := hx' hwh
+    have k := hk d hh
+    simp only [Doc.Node.nat?, ho, hwh, ite_false, Doc.Node.natPlain?, Doc.Node.code, Doc.Node.start, Doc.Node.endOf, node_slot,
+      k.1, k.2.1, k.2.2, toUSize_toNat, hd', hp, hn, hv, ite_true]
 
 /-- `toIntUpTo?`, for the numbers that `intWord` does not compute as a word. -/
 @[noinline] def intFromTextSlow (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
@@ -390,15 +555,28 @@ theorem natFromText_law : TextLaw (fun n => n.nat?) natFromText := by
   | .ok n => .ok n e
   | .error _ => .fail
 
-/-- The integer from `j` to `e`, as a word where it fits. -/
+/-- The integer of plain digits from `j` to `e`. -/
+@[inline] def plainInt (a : @& ByteArray) (j e : USize) : Int :=
+  if byteAt a j = 0x2D then -(digits a (j + 1) e : Int) else (digits a j e : Int)
+
+/-- An integer in plain digits, for those that `plainWordAt` does not compute as a word. -/
+@[noinline] def intPlainSlow (a : @& ByteArray) (j e : USize) : TextResult Int :=
+  if plainAt a j e then .ok (plainInt a j e) e else .fail
+
+/-- The integer from `j` to `e`, as for `natWord`. -/
 @[inline] def intWord (o : ReadOptions) (a : @& ByteArray) (j e : USize) : TextResult Int :=
-  if wordZeros o.maxZeros ∧ e - j ≤ 18 then
-    let w := wordAt a j e
-    if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
-  else intFromTextSlow o a j e
+  if o.integers = .whole then
+    if wordZeros o.maxZeros ∧ e - j ≤ 18 then
+      let w := wordAt a j e
+      if w = noWord then intFromTextSlow o a j e else .ok w.toInt64.toInt e
+    else intFromTextSlow o a j e
+  else
+    let w := plainWordAt a j e
+    if w = noWord then intPlainSlow a j e else .ok w.toInt64.toInt e
 
 theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int} (h : intWord o a j e = .ok x e') :
-    e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x := by
+    e' = e ∧ (o.integers = .whole → (number a j e).toIntUpTo? o.maxZeros = .ok x) ∧
+      (o.integers ≠ .whole → plainAt a j e = true ∧ plainInt a j e = x) := by
   have slow : intFromTextSlow o a j e = .ok x e' → e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x := by
     intro h
     simp only [intFromTextSlow] at h
@@ -406,17 +584,31 @@ theorem intWord_spec {o : ReadOptions} {a : ByteArray} {j e e' : USize} {x : Int
     · next n hn => cases h; exact ⟨rfl, hn⟩
     · cases h
   unfold intWord at h
-  by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
-  · rw [ite_eq_left hc] at h
-    dsimp only at h
-    by_cases hw : wordAt a j e = noWord
-    · rw [ite_eq_left hw] at h
+  by_cases hwh : o.integers = .whole
+  · rw [ite_eq_left hwh] at h
+    suffices e' = e ∧ (number a j e).toIntUpTo? o.maxZeros = .ok x from ⟨this.1, fun _ => this.2, fun h => absurd hwh h⟩
+    by_cases hc : wordZeros o.maxZeros = true ∧ e - j ≤ 18
+    · rw [ite_eq_left hc] at h
+      dsimp only at h
+      by_cases hw : wordAt a j e = noWord
+      · rw [ite_eq_left hw] at h
+        exact slow h
+      · rw [ite_eq_right hw] at h
+        cases h
+        exact ⟨rfl, toInt?_word (n := number a j e) rfl hw hc.1⟩
+    · rw [ite_eq_right hc] at h
       exact slow h
-    · rw [ite_eq_right hw] at h
+  · rw [ite_eq_right hwh] at h
+    dsimp only at h
+    split at h
+    · unfold intPlainSlow at h
+      split at h
+      · next hp => cases h; exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, rfl⟩⟩
+      · cases h
+    · next hne =>
       cases h
-      exact ⟨rfl, toInt?_word (n := number a j e) rfl hw hc.1⟩
-  · rw [ite_eq_right hc] at h
-    exact slow h
+      obtain ⟨hp, -⟩ := plainWordAt_spec hne
+      exact ⟨rfl, fun h => absurd h hwh, fun _ => ⟨hp, (plainWordAt_value hne).1.symm⟩⟩
 
 /-- An integer, as a word where it fits. -/
 @[inline] def intFromText : TextReader Int := fun o a i =>
@@ -441,11 +633,17 @@ theorem intFromText_law : TextLaw (fun n => n.int?) intFromText := by
   split at h
   case isFalse => cases h
   next hie =>
-  obtain ⟨rfl, hx⟩ := intWord_spec h
-  simp only [numberEnd] at hx hie ⊢
+  obtain ⟨rfl, hx, hx'⟩ := intWord_spec h
+  simp only [numberEnd] at hx hx' hie ⊢
   obtain ⟨hg, hgo, hk⟩ := number_step (t := t) hj hd rfl hie
   refine ⟨_, hg, hgo, fun d hd' ho hh => ?_⟩
-  simp only [Doc.Node.int?, num?_number (hk d hh), hd', ho, hx]
+  by_cases hwh : o.integers = .whole
+  · simp only [Doc.Node.int?, num?_number (hk d hh), hd', ho, hx hwh, hwh, ite_true]
+  · obtain ⟨hp, hv⟩ := hx' hwh
+    have k := hk d hh
+    simp only [Doc.Node.int?, ho, hwh, ite_false, Doc.Node.intPlain?, Doc.Node.code, Doc.Node.start, Doc.Node.endOf, node_slot,
+      k.1, k.2.1, k.2.2, toUSize_toNat, hd', hp, ite_true, ← hv, plainInt]
+    split <;> rfl
 
 /-- The string at `j` (its quote), with the second number `v`, is `s`, without escapes. -/
 @[inline] def textIs (a : @& ByteArray) (j : USize) (v : Nat) (s : @& String) : Bool :=
@@ -526,7 +724,7 @@ theorem floatFromText_law {read : {d : Doc} → d.Node → d.Decode Float}
     obtain ⟨he, hje, -⟩ := string_end hs hj hie
     have k := decode_string (T := t.push (stringEntry (skipWs a i) ((stringEnd a (skipWs a i + 1) false / 2).toUSize)
       (stringEnd a (skipWs a i + 1) false))) (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) he hje
-    refine ⟨_, grows_scalar hj (by rw [k.1, byteKind, ite_eq_left hb]) (by rw [k.1]; decide), fun st => go_string rfl hj hb rfl rfl hie,
+    refine ⟨_, growsR_scalar hj (by rw [k.1, byteKind, ite_eq_left hb]) (by rw [k.1]; decide), fun st => go_string rfl hj hb rfl rfl hie,
       fun d hd ho hh => ?_⟩
     have k' := decode_string (T := d.packed) (p := t.size) (holds_scalar hh) he hje
     have hst : (node d t.size).start.toUSize = skipWs a i := by
@@ -582,7 +780,7 @@ theorem optionFromText_law {α : Type u} {rd : {d : Doc} → d.Node → d.Decode
     have hje := le_of_literal hj rfl hie
     have k := decode_scalar (T := t.push (scalarEntry (skipWs a i) (literalEnd a (skipWs a i + 1) [0x75, 0x6C, 0x6C]) 4))
       (p := t.size) (by rw [entryAt_push, ite_eq_left rfl]) (by rw [toNat_four]; decide) hje
-    refine ⟨_, grows_scalar hj (by rw [k.1, toNat_four, byteKind, hb]; decide) (by rw [k.1, toNat_four]; decide),
+    refine ⟨_, growsR_scalar hj (by rw [k.1, toNat_four, byteKind, hb]; decide) (by rw [k.1, toNat_four]; decide),
       fun st => go_null rfl hj hb rfl hie, fun d hd ho hh => ?_⟩
     have k' := decode_scalar (T := d.packed) (p := t.size) (holds_scalar hh) (by rw [toNat_four]; decide) hje
     exact hnull _ (by simp only [Doc.Node.isNull, Doc.Node.code, node_slot, k'.1, toNat_four]; rfl)
@@ -622,9 +820,6 @@ theorem TextLaw.map {α β : Type u} {rd : {d : Doc} → d.Node → d.Decode α}
   · cases h
 
 /-! ## Arrays -/
-
-theorem sizeAt_congr {s t : Array Nat} {p : Nat} (h : entryAt s p = entryAt t p) : sizeAt s p = sizeAt t p := by
-  simp only [sizeAt, h]
 
 theorem holds_mono {d : Doc} {t t' : Array Nat} {p p' : Nat} (h : Holds d t' p) (hp : p ≤ p') (hs : t.size ≤ t'.size)
     (hk : ∀ q, p' ≤ q → q < t.size → entryAt t' q = entryAt t q) : Holds d t p' :=
@@ -669,6 +864,7 @@ theorem elemsFromText_law {α : Type} {rd : {d : Doc} → d.Node → d.Decode α
     {step : (d : Doc) → Array α → Nat → d.Decode (Array α)} (hst : Pushes rd step) {o : ReadOptions} {a : ByteArray} (hs : a.size < USize.size) {i : USize} {acc xs : Array α} {e : USize}
     (h : elemsFromText f o a i acc = .ok xs e) (t : Array Nat) (p : Nat) :
     ∃ t1 : Array Nat, t.size < t1.size ∧ (∀ q < t.size, entryAt t1 q = entryAt t q) ∧
+      (o.repeatedNames = .reject → Fresh a (o.loneSurrogates == .replace) t1 t.size t1.size) ∧
       (∀ st, go a .value i t (.array p st) = go a .after e (setRest t1 p (t1.size - p)) st) ∧
       ∀ d : Doc, d.bytes = a → d.options = o → Holds d t1 t.size →
         Doc.Node.foldFrom d.packed (step d) t.size (t1.size - t.size) acc = .ok xs := by
@@ -679,8 +875,9 @@ theorem elemsFromText_law {α : Type} {rd : {d : Doc} → d.Node → d.Decode α
     have hb' : a.uget (skipWs a e1) (lt_size hj) = 0x2C := hb
     rw [ite_eq_left hb'] at h
     obtain ⟨t2, hg, hgo, hr⟩ := hf.holds hy hs t
-    obtain ⟨t1, hlt, hkeep, hgo1, hfold⟩ := ih h t2
+    obtain ⟨t1, hlt, hkeep, hfr1, hgo1, hfold⟩ := ih h t2
     refine ⟨t1, by have := hg.lt; omega, fun q hq => by rw [hkeep q (by have := hg.lt; omega), hg.keep q hq],
+      fun hr => (hg.fresh hr).congr (Nat.le_refl _) (by omega) (fun q _ h2 => hkeep q h2) |>.append (hfr1 hr) (by omega),
       fun st => by rw [hgo, go_arrayNext rfl hj hb', hgo1], fun d hd ho hh => ?_⟩
     have hh2 : Holds d t2 t.size := holds_mono hh (Nat.le_refl _) (by omega) fun q _ h2 => hkeep q h2
     have hk : sizeAt d.packed t.size = t2.size - t.size := by
@@ -698,7 +895,7 @@ theorem elemsFromText_law {α : Type} {rd : {d : Doc} → d.Node → d.Decode α
     rw [ite_eq_right hb', ite_eq_left hb2'] at h
     cases h
     obtain ⟨t2, hg, hgo, hr⟩ := hf.holds hy hs t
-    refine ⟨t2, hg.lt, hg.keep, fun st => by rw [hgo, go_arrayClose rfl hj hb2'], fun d hd ho hh => ?_⟩
+    refine ⟨t2, hg.lt, hg.keep, hg.fresh, fun st => by rw [hgo, go_arrayClose rfl hj hb2'], fun d hd ho hh => ?_⟩
     have hk : sizeAt d.packed t.size = t2.size - t.size := by
       rw [sizeAt_congr (hh.2 t.size (Nat.le_refl _) hg.lt), hg.size]
     rw [foldFrom_step hst hk (by have := hg.lt; omega) (Nat.le_refl _) (by have := hh.1; have := hg.lt; omega) (hr d hd ho hh),
@@ -774,8 +971,11 @@ theorem arrayFromText_law {α : Type} {rd : {d : Doc} → d.Node → d.Decode α
     cases h
     have hlt : t.size < (t.push (openEntry (skipWs a i) 2)).size := by simp
     obtain ⟨k1, k2, k3⟩ := closed_array (j := skipWs a i) hlt (by rw [entryAt_push, ite_eq_left rfl])
-    refine ⟨_, ⟨by simp, fun q hq => by rw [entryAt_setRest_ne (by omega), entryAt_push_lt hq], by rw [k3]; simp,
-      ⟨hj, by rw [k1, hb2]⟩⟩, fun st => go_arrayEmpty rfl hj hb rfl hk hb', fun d hd ho hh => ?_⟩
+    refine ⟨_, ⟨⟨by simp, fun q hq => by rw [entryAt_setRest_ne (by omega), entryAt_push_lt hq], by rw [k3]; simp,
+      ⟨hj, by rw [k1, hb2]⟩⟩, fun _ => by
+        have := Fresh.one (a := a) (replace := o.loneSurrogates == .replace) (t := setRest (t.push (openEntry (skipWs a i) 2))
+          t.size ((t.push (openEntry (skipWs a i) 2)).size - t.size)) (p := t.size) (by rw [k1]; decide)
+        simpa using this⟩, fun st => go_arrayEmpty rfl hj hb rfl hk hb', fun d hd ho hh => ?_⟩
     have he : entryAt d.packed t.size = entryAt (setRest (t.push (openEntry (skipWs a i) 2)) t.size
         ((t.push (openEntry (skipWs a i) 2)).size - t.size)) t.size := hh.2 t.size (Nat.le_refl _) (by simp)
     show read (node d t.size) = _
@@ -786,13 +986,18 @@ theorem arrayFromText_law {α : Type} {rd : {d : Doc} → d.Node → d.Decode α
   · next hb' =>
     rw [Array.emptyWithCapacity_eq] at h
     have hlt : t.size < (t.push (openEntry (skipWs a i) 2)).size := by simp
-    obtain ⟨t1, hlt1, hkeep, hgo, hfold⟩ := elemsFromText_law hf hst hs h (t.push (openEntry (skipWs a i) 2)) t.size
+    obtain ⟨t1, hlt1, hkeep, hfr, hgo, hfold⟩ := elemsFromText_law hf hst hs h (t.push (openEntry (skipWs a i) 2)) t.size
     simp only [Array.size_push] at hlt1
     obtain ⟨k1, k2, k3⟩ := closed_array (j := skipWs a i) (t := t) (t1 := t1) (by omega)
       (by rw [hkeep t.size (by simp), entryAt_push, ite_eq_left rfl])
-    refine ⟨_, ⟨by rw [size_setRest t1 t.size (t1.size - t.size)]; omega, fun q hq => by
+    refine ⟨_, ⟨⟨by rw [size_setRest t1 t.size (t1.size - t.size)]; omega, fun q hq => by
         rw [entryAt_setRest_ne (by omega), hkeep q (by simp; omega), entryAt_push_lt hq], by rw [k3, size_setRest t1 t.size (t1.size - t.size)],
-      ⟨hj, by rw [k1, hb2]⟩⟩, fun st => by rw [go_arrayOpen rfl hj hb rfl hk hb', hgo], fun d hd ho hh => ?_⟩
+      ⟨hj, by rw [k1, hb2]⟩⟩, fun hr => by
+        rw [size_setRest]
+        refine Fresh.cons (by rw [k1]; decide) ?_
+        have := (hfr hr).congr (t' := setRest t1 t.size (t1.size - t.size)) (Nat.le_refl _) (by simp)
+          (fun q h1 _ => entryAt_setRest_ne (by simp at h1; omega))
+        simpa using this⟩, fun st => by rw [go_arrayOpen rfl hj hb rfl hk hb', hgo], fun d hd ho hh => ?_⟩
     have he : entryAt d.packed t.size = entryAt (setRest t1 t.size (t1.size - t.size)) t.size :=
       hh.2 t.size (Nat.le_refl _) (by simp; omega)
     show read (node d t.size) = _
@@ -884,9 +1089,17 @@ theorem pairFromText_law {α β : Type} {rd1 : {d : Doc} → d.Node → d.Decode
     fun q hq => by rw [g2.keep q (by simp at hq; omega), g1.keep q hq]
   obtain ⟨k1, k2, k3⟩ := closed_array (j := skipWs a i) (t := t) (t1 := t3) (by omega)
     (by rw [hk3 t.size (by simp), entryAt_push, ite_eq_left rfl])
-  refine ⟨_, ⟨by rw [size_setRest t3 t.size (t3.size - t.size)]; omega, fun q hq => by
+  refine ⟨_, ⟨⟨by rw [size_setRest t3 t.size (t3.size - t.size)]; omega, fun q hq => by
       rw [entryAt_setRest_ne (by omega), hk3 q (by simp; omega), entryAt_push_lt hq],
-      by rw [k3, size_setRest t3 t.size (t3.size - t.size)], ⟨hj, by rw [k1, hb2]⟩⟩,
+      by rw [k3, size_setRest t3 t.size (t3.size - t.size)], ⟨hj, by rw [k1, hb2]⟩⟩, fun hr => by
+        rw [size_setRest]
+        refine Fresh.cons (by rw [k1]; decide) ?_
+        have f1 := (g1.fresh hr).congr (t' := t3) (Nat.le_refl _) (by omega) (fun q _ h2 => g2.keep q h2)
+        have f12 := f1.append (g2.fresh hr) (by omega)
+        simp only [Array.size_push] at f12
+        have := f12.congr (t' := setRest t3 t.size (t3.size - t.size)) (Nat.le_refl _) (by simp)
+          (fun q h1 _ => entryAt_setRest_ne (by omega))
+        simpa using this⟩,
     fun st => by rw [go_arrayOpen rfl hj hb rfl hk hb', go1, go_arrayNext rfl hc hcb, go2, go_arrayClose rfl hm hmb],
     fun d hd ho hh => ?_⟩
   have he : ∀ q, t.size ≤ q → q < t3.size → entryAt d.packed q = entryAt (setRest t3 t.size (t3.size - t.size)) q :=

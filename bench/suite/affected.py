@@ -183,7 +183,7 @@ def select(paths, base=None):
                 chosen.add(["current"], f"{path}: the adapter of Lean core")
             elif (BENCH / "drivers/lean" / part).is_dir() or part in {step.adapter for step in steps()}:
                 reason = f"{path}: the adapter {part}, so one step of each toolchain that uses it"
-                chosen.add([f"step:{name}" for name in representatives(part)] + (["current"] if part == "new" else []), reason)
+                chosen.add([f"step:{name}" for name in representatives(part)] + (["current"] if part == "strict" else []), reason)
             else:
                 chosen.add_shared(f"{path}: in drivers/lean/, not known to these rules")
         elif path in ("bench/sources.toml", "bench/steps.toml"):

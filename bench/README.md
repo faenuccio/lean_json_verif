@@ -113,7 +113,7 @@ It measures nothing; no time it sees is kept or compared, and a hosted runner co
   each adapter and toolchain, the latest step in both builds, and the library in this checkout with Lean core.
 * For each language or step a job of its own builds what was selected, runs `check` on it beside Python's driver, and
   beside Lean core for a step of ours or yyjson and simdjson for another language, so that every typed task has two drivers, then a tiny run of each driver through the timing harness. `check current current-lean` takes the library as it is in this
-  checkout, in both builds, with the adapter `new`: the names `current` and `current-lean` stand for that, and for no step of `steps.toml`.
+  checkout, in both builds, with the adapter `strict`: the names `current` and `current-lean` stand for that, and for no step of `steps.toml`.
 
 A pull request is checked on Linux only; on master, weekly and on demand also on macOS (the drivers in C and C++, serde_json, Python, the
 latest step and the library in this checkout), where a job that fails does not fail the run, since a hosted macOS runner is often not available; a job cancelled while it waits for a runner still marks the run as cancelled or failed. Run
@@ -136,7 +136,12 @@ renaming can be measured with the same adapter: `build` writes the file `Measure
 the adapter imports that.
 
 When the interface of the library changes, add a directory in `drivers/lean/` with a file `Adapter.lean`, which imports `Harness` and `Measured` and
-defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, and `new` fits the interface now. The list has 67 steps; steps 35 to 47 (#90 to #122, and the same version all in Lean) were added after the measurements of #60 to #86 below, for the final run.
+defines the `Library` described in `drivers/lean/Harness.lean`. The steps before keep the old adapter: `v1`, `v2` and `v3` (before `Doc.parse` took a `String`, #98) are the earlier ones, `new` fits the steps from #98 to the strict defaults, and `strict` fits the interface now.
+
+The library refuses repeated names, unknown members and `null` for an absent `Option` by default since the strict defaults. The
+charts keep measuring what the earlier steps did: `strict` reads with `repeatedNames := .keepLast`, and gives the types of the
+benchmark `@[json_skip_unknown, json_null_as_none]`, since the data has `"email": null` and the like. The default that refuses repeated
+names is measured separately, with the option `names=reject`. The list has 67 steps; steps 35 to 47 (#90 to #122, and the same version all in Lean) were added after the measurements of #60 to #86 below, for the final run.
 
 A step with `pure = true` is built all in Lean, without the routines in C that the library has from #122 on (see "The routines in C" in
 [`json_lib/README.md`](../json_lib/README.md)). `build` passes the option `pure` to the library through the requirement in the lakefile of the driver
